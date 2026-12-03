@@ -29,6 +29,8 @@ static const size_t sfd_octets = 2;
 static const unsigned metric_limit_divisor = 8;
 
 static const pmt::pmt_t pmt_key_phr = pmt::string_to_symbol("wisun-packet-phr");
+static const pmt::pmt_t pmt_key_phr_fcs_type =
+    pmt::string_to_symbol("wisun-packet-phr-fcs-type");
 static const pmt::pmt_t pmt_key_metric = pmt::string_to_symbol("wisun-fec-metric");
 static const pmt::pmt_t pmt_key_fcs_valid = pmt::string_to_symbol("wisun-fcs-valid");
 
@@ -193,7 +195,14 @@ void pdu_fec_decode_impl::handle_msg(pmt::pmt_t msg)
     out[3] = (uint8_t)(phr & 0xff);
     memcpy(&out[sfd_octets + fec::phr_octets], psdu.data(), psdu.size());
 
-    pmt::pmt_t meta = pmt::dict_add(msg_meta, pmt_key_metric, pmt::from_long(metric));
+    /*
+     * The header decoded from the whole frame replaces the one the correlator decoded off
+     * the first block, so that the metadata describes the frame as emitted: the pcapng
+     * writer declares the FCS width from it.
+     */
+    pmt::pmt_t meta = pmt::dict_add(msg_meta, pmt_key_phr, pmt::from_long(phr));
+    meta = pmt::dict_add(meta, pmt_key_phr_fcs_type, pmt::from_long(fcs16 ? 1 : 0));
+    meta = pmt::dict_add(meta, pmt_key_metric, pmt::from_long(metric));
     meta = pmt::dict_add(meta, pmt_key_fcs_valid, pmt::from_bool(fcs_valid));
 
     message_port_pub(msgport_names::pdus(), pmt::cons(meta, out_vect));
