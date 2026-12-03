@@ -19,10 +19,9 @@ from gnuradio.wisun.util import frequency_to_wisun_channel, pfb_channel_to_frequ
 # channel spacing over symbol rate, which is 2 for every mode in every regulatory domain -
 # the lowest rate the chain can work at, and one the single-channel tests already document
 # as unreliable for coded frames. The discriminator is a nonlinearity and the symbol
-# synchronizer interpolates, and neither has room at 2 samples per symbol: measured over one
-# wideband recording, interpolating a channel up without adding any information recovers
-# packets that 2 samples per symbol loses, which is what identifies this rather than the
-# channelizer's filtering as the limit.
+# synchronizer interpolates, and neither has much room at 2 samples per symbol: measured over
+# gr-wisun-test-suite's wideband recordings, 4 samples per symbol receives every frame, while
+# 2 misses one of the recording made at too high a gain.
 #
 # The cost is the per-channel chains running this much faster. The channelizer itself is
 # unaffected; its taps are designed at the input rate either way.

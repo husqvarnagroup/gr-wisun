@@ -223,22 +223,21 @@ puts a copy of its frame on another channel.
 The input is watched for clipping as well, which is usually an
 indication the gain should be reduced.
 
-`--oversampling` sets oversampling rate for the polyphase filterbank
-channelizer. A higher values results in better packet decoding rate,
-but higher CPU use.
+`--oversampling` sets the oversampling of the polyphase filterbank
+channelizer, and with it the samples per symbol the channel receivers
+work at. It has to divide the number of channelizer channels.
 
 Measured over a wideband recording of 20 packets on EU channel plan 33,
 PHY type 1, mode 3:
 
-| `--oversampling` | samples per symbol | packets decoded | CPU, 12 cores |
-|------------------|--------------------|-----------------|---------------|
-| 1                | 2                  | 12 of 20        | 0.27× real time |
-| 2 (default)      | 4                  | 18 of 20        | 0.51× real time |
-| 4                | 8                  | 20 of 20        | 0.98× real time |
+| `--oversampling` | samples per symbol | packets decoded | CPU, relative to default |
+|------------------|--------------------|-----------------|--------------------------|
+| 1                | 2                  | 20 of 20        | 0.65×                    |
+| 2 (default)      | 4                  | 20 of 20        | 1×                       |
+| 4                | 8                  | 20 of 20        | 1.65×                    |
 
-The default trades two packets for the headroom to keep up with an SDR;
-raise it on a machine that can afford to. It has to divide the number of
-channelizer channels.
+On the same exchange recorded at too high a gain, 1 and 4 each miss a
+frame that the default receives.
 
 In a separate terminal:
 
@@ -352,6 +351,6 @@ Oversampling
 
 For the multi-channel sniffer, you can specify oversampling with
 `--oversampling` on the command line (this is used for oversampling in
-the polyphase filterbank channelizer). A higher value (e.g. 4)
-generally helps to decode a larger percentage of packets, but also
-increases CPU usage.
+the polyphase filterbank channelizer). The default receives every packet
+of the recordings it was measured on; a higher value costs CPU without
+receiving more there.
