@@ -225,6 +225,24 @@ class qa_pdu_fec_decode(gr_unittest.TestCase):
         self.assertEqual(self.metadata_of(msgs[0], 'packet-channel-number'), 7)
         self.assertEqual(self.metadata_of(msgs[0], 'wisun-fec-metric'), 0)
 
+    def test_011_the_decoded_header_replaces_the_correlators(self):
+        """The metadata must describe the frame as emitted, so that its FCS width is right.
+
+        The correlator decodes the header off the first block alone; where that disagrees
+        with the header of the whole frame, the frame's own wins.
+        """
+        psdu = fec.append_fcs(bytes(range(60)), fcs16=True)
+        meta = pmt.dict_add(pmt.make_dict(), pmt.string_to_symbol('wisun-packet-phr'),
+                            pmt.from_long(0x0840))
+        meta = pmt.dict_add(meta, pmt.string_to_symbol('wisun-packet-phr-fcs-type'),
+                            pmt.from_long(0))
+        msgs = self.decode([make_pdu(coded_octets_for(psdu, fcs16=True), metadata=meta)])
+
+        self.assertEqual(len(msgs), 1)
+        self.assertEqual(self.metadata_of(msgs[0], 'wisun-packet-phr'),
+                         fec.phr_value(len(psdu), whitened=True, fcs16=True))
+        self.assertEqual(self.metadata_of(msgs[0], 'wisun-packet-phr-fcs-type'), 1)
+
 
 if __name__ == '__main__':
     gr_unittest.run(qa_pdu_fec_decode)
