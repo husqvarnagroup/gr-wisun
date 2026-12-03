@@ -138,6 +138,18 @@ int correlate_sync_word_bb_impl::work(int noutput_items,
             /* PHR bits 5-15: frame length */
             uint16_t phr_frame_length = phr & 0x07ff;
 
+            if (phr_mode_switch) {
+                /*
+                 * A mode switch PHY header announces the PHY of the frame that follows and
+                 * carries no PSDU, so the rest of it is not a frame length: framing by it
+                 * would take up to 2047 octets of whatever follows as a packet.
+                 */
+                d_logger->notice("mode switch PHY header (channel {:d}): 0x{:04x}",
+                                 d_channel,
+                                 phr);
+                continue;
+            }
+
             /*
              * Number of octets to collect from the first bit of the SFD onwards. For a
              * coded frame the frame length counts the frame before it was encoded, so

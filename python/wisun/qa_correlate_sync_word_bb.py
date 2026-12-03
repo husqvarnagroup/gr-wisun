@@ -242,6 +242,21 @@ class qa_correlate_sync_word_bb(gr_unittest.TestCase):
 
         self.assertEqual(len(dst.tags()), 0)
 
+    def test_007_a_mode_switch_header_is_not_framed_as_a_packet(self):
+        """A mode switch PHY header carries no PSDU, so no packet may be framed from it."""
+        phr = 0x8000 | 0x07ff   # mode switch bit, then bits that would read as the longest frame
+        bits = (fec.octets_to_bits([fec.PREAMBLE_OCTET] * 8)
+                + fec.bits_msb_first(SFD, 16)
+                + fec.bits_msb_first(phr, 16))
+
+        src = blocks.vector_source_b(bits + [0] * 64)
+        blk = correlate_sync_word_bb(SFD)
+        dst = blocks.vector_sink_b()
+        self.tb.connect(src, blk, dst)
+        self.tb.run()
+
+        self.assertEqual(len(dst.tags()), 0)
+
 
 if __name__ == '__main__':
     gr_unittest.run(qa_correlate_sync_word_bb)
