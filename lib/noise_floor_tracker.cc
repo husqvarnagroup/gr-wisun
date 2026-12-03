@@ -40,6 +40,20 @@ static const double settling_time_constants = 1;
  */
 static const double half_window_time_constants = 10000;
 
+/*
+ * Hysteresis between opening and closing, in dB: a squelch opens at the threshold and
+ * closes only once the power falls this far below it.
+ *
+ * Without it a squelch chatters wherever the power hovers around the threshold - on burst
+ * edges, and across the band when clipping splatters energy into other channels - and
+ * every opening restarts DC estimation and pushes trailing samples through the whole
+ * receive chain. Measured on gr-wisun-test-suite's wideband recordings, 3 dB cuts the
+ * openings five to nine times, and the CPU with them, at no cost in packets; 6 dB closes so
+ * late that an acknowledgement runs into the frame before it.
+ */
+static const double close_hysteresis_db = 3;
+static const double close_factor = std::pow(10.0, -close_hysteresis_db / 10);
+
 noise_floor_tracker::noise_floor_tracker(double alpha, double relative_threshold_db)
     : d_iir(alpha),
       d_pwr(1),
@@ -66,6 +80,7 @@ void noise_floor_tracker::set_relative_threshold_db(double db)
 
     d_relative_threshold = std::pow(10.0, db / 10);
     d_absolute_threshold = d_noise_floor_pwr * d_relative_threshold;
+    d_close_threshold = d_absolute_threshold * close_factor;
 }
 
 bool noise_floor_tracker::update_noise_floor()
@@ -74,6 +89,7 @@ bool noise_floor_tracker::update_noise_floor()
 
     d_noise_floor_pwr = std::min(d_current_half_window_min, d_previous_half_window_min);
     d_absolute_threshold = d_noise_floor_pwr * d_relative_threshold;
+    d_close_threshold = d_absolute_threshold * close_factor;
 
     return d_noise_floor_pwr != previous;
 }

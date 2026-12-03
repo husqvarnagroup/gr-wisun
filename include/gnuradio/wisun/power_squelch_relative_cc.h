@@ -26,7 +26,7 @@ public:
 
     /*!
      * \brief Return a shared_ptr to a new instance of wisun::power_squelch_relative_cc.
-     * \param relative_threshold Relative threshold for signal level above noise floor in dB (i.e. this is the threshold to *unsquelch* and should be a positive number).
+     * \param relative_threshold Relative threshold for signal level above noise floor in dB (i.e. this is the threshold to *unsquelch* and should be a positive number). The squelch closes again 3 dB below it.
      * \param alpha Gain of averaging filter. Defaults to 0.0001
      *
      * To avoid accidental use of raw pointers, wisun::power_squelch_relative_cc's

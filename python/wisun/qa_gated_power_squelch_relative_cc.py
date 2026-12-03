@@ -99,6 +99,23 @@ class qa_gated_power_squelch_relative_cc(gr_unittest.TestCase):
         self.assertEqual(len(result), n_signal)
         self.assertComplexTuplesAlmostEqual(result, tuple(burst), places=6)
 
+    def test_003_a_dip_above_the_closing_threshold_keeps_the_squelch_open(self):
+        """The squelch closes only 3 dB below the threshold that opened it.
+
+        With an amplitude of 1e-9 as the noise floor and a 30 dB threshold, an amplitude of
+        2.6e-8 is 1.7 dB below the threshold, so it must not close the squelch.
+        """
+        dip = 2.6e-8
+        src = blocks.vector_source_c([1e-9] * 10 + [1] * 10 + [dip] * 10 + [1e-9] * 10)
+        blk = gated_power_squelch_relative_cc(30, 1, 3)
+        dst = blocks.vector_sink_c()
+        self.tb.connect(src, blk, dst)
+        self.tb.run()
+
+        self.assertComplexTuplesAlmostEqual(dst.data(), [1] * 10 + [dip] * 10 + [0] * 3, places=12)
+        self.assertEqual([(str(tag.key), tag.offset) for tag in dst.tags()],
+                         [("squelch_sob", 0), ("squelch_eob", 20)])
+
 
 if __name__ == '__main__':
     gr_unittest.run(qa_gated_power_squelch_relative_cc)

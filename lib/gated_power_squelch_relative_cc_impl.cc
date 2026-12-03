@@ -91,7 +91,7 @@ int gated_power_squelch_relative_cc_impl::general_work(
         noise_floor_pwr_updated |=
             d_tracker.update(in[i].real() * in[i].real() + in[i].imag() * in[i].imag());
 
-        if (d_output_active && !d_tracker.above_threshold()) {
+        if (d_output_active && !d_tracker.above_close_threshold()) {
             d_output_active = false;
             d_logger->debug("signal lost (channel {:d})", d_channel);
             d_trailing_samples_left = d_trailing_samples;
