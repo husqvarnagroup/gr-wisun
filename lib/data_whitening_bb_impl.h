@@ -17,6 +17,9 @@ class data_whitening_bb_impl : public data_whitening_bb
 {
 private:
     pmt::pmt_t d_packet_tag_key;
+    pmt::pmt_t d_whitening_tag_key;
+    /* whether the current packet's PHY header says its payload is whitened */
+    bool d_whitening;
     int d_header_bits;
     int d_header_bits_remaining;
     int d_payload_bits_remaining;
