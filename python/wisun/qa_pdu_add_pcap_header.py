@@ -130,5 +130,23 @@ class qa_pdu_add_pcap_header(gr_unittest.TestCase):
         self.assertEqual(link_type, 195)  # IEEE 802.15.4 with FCS
 
 
+    def test_003_a_short_pdu_is_dropped(self):
+        """A PDU too short to hold SFD and PHR must be dropped rather than read past its end."""
+        blk = pdu_add_pcap_header(False)
+        msg_debug = blocks.message_debug()
+        self.tb.msg_connect((blk, 'pdus'), (msg_debug, 'store'))
+        port = pmt.intern("pdus")
+        for data in ([0x10, 0x11, 0x12], [0x10, 0x11, 0x12, 0x13, 0x01]):
+            blk.to_basic_block()._post(port, pmt.cons(pmt.PMT_NIL, pmt.init_u8vector(len(data), data)))
+        blk.to_basic_block()._post(pmt.intern("system"),
+                                   pmt.cons(pmt.intern("done"), pmt.from_long(1)))
+
+        self.tb.start()
+        self.tb.wait()
+
+        self.assertEqual(1, msg_debug.num_messages())
+        self.assertEqual(pmt.u8vector_elements(pmt.cdr(msg_debug.get_message(0)))[-1:], [0x01])
+
+
 if __name__ == '__main__':
     gr_unittest.run(qa_pdu_add_pcap_header)

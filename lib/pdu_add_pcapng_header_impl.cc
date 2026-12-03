@@ -107,6 +107,12 @@ void pdu_add_pcapng_header_impl::handle_msg(pmt::pmt_t msg)
     if (!pmt::is_pair(msg))
         throw std::runtime_error("received a malformed PDU message");
 
+    /* the first 4 bytes (SFD & PHR) are stripped, so a shorter PDU holds no frame */
+    if (pmt::blob_length(pmt::cdr(msg)) < 4) {
+        d_logger->warn("dropping short PDU ({:d} octets)", pmt::blob_length(pmt::cdr(msg)));
+        return;
+    }
+
     /*
      * Note: The PCAPNG file format specifies that each section uses the endianness of the
      * capturing machine. This means we do not need to worry about endianness (the
