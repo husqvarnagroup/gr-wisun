@@ -38,10 +38,11 @@ class qa_power_squelch_relative_cc(gr_unittest.TestCase):
             1e-9, 1e-9, 1e-9, 1e-9, 1e-9, 1e-9, 1e-9, 1e-9, 1e-9, 1e-9
         )
 
+        # the sample that changes the state is the first one of the new state
         expected_result = (
             0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-            1e-9, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         )
 
         # set up fg
@@ -60,7 +61,7 @@ class qa_power_squelch_relative_cc(gr_unittest.TestCase):
         tags = dst.tags()
         tag_sob = tags[0]
         self.assertEqual(str(tag_sob.key), "squelch_sob")
-        self.assertEqual(tag_sob.offset, 11)
+        self.assertEqual(tag_sob.offset, 10)
         self.assertAlmostEqual(float(str(tag_sob.value)), 1)
         tag_eob = tags[1]
         self.assertEqual(str(tag_eob.key), "squelch_eob")
