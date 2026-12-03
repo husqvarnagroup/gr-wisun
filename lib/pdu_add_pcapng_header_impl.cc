@@ -403,12 +403,13 @@ void pdu_add_pcapng_header_impl::handle_msg(pmt::pmt_t msg)
         epb_flags |= PCAPNG_EPB_FLAGS_CRC_ERROR;
     }
 
+    /* options are part of the section, so in host byte order like the rest of it */
     size_t options_idx = epb_base_length + tap_header_length + payload_length + padding;
-    *(uint16_t*)&out[options_idx] = htole16(PCAPNG_OPTION_CODE_EPB_FLAGS);
-    *(uint16_t*)&out[options_idx + 2] = htole16(4);
-    *(uint32_t*)&out[options_idx + 4] = htole32(epb_flags);
-    *(uint16_t*)&out[options_idx + 8] = htole16(PCAPNG_OPTION_CODE_END_OF_OPTIONS);
-    *(uint16_t*)&out[options_idx + 10] = htole16(0);
+    *(uint16_t*)&out[options_idx] = PCAPNG_OPTION_CODE_EPB_FLAGS;
+    *(uint16_t*)&out[options_idx + 2] = 4;
+    *(uint32_t*)&out[options_idx + 4] = epb_flags;
+    *(uint16_t*)&out[options_idx + 8] = PCAPNG_OPTION_CODE_END_OF_OPTIONS;
+    *(uint16_t*)&out[options_idx + 10] = 0;
 
     /* create & send msg */
     pmt::pmt_t out_msg = pmt::cons(pmt::get_PMT_NIL(), out_vect);
