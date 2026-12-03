@@ -65,6 +65,12 @@ void pdu_add_pcap_header_impl::handle_msg(pmt::pmt_t msg)
     if (!pmt::is_pair(msg))
         throw std::runtime_error("received a malformed PDU message");
 
+    /* the first 4 bytes (SFD & PHR) are stripped, so a shorter PDU holds no frame */
+    if (pmt::blob_length(pmt::cdr(msg)) < 4) {
+        d_logger->warn("dropping short PDU ({:d} octets)", pmt::blob_length(pmt::cdr(msg)));
+        return;
+    }
+
     /* if enabled, create PDU with global PCAP header initially */
     if (d_prepend_global_pcap_header && !d_global_pcap_header_done) {
         struct pcap_file_header fhdr;
