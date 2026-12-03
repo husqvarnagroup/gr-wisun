@@ -91,7 +91,6 @@ void pdu_add_pcap_header_impl::handle_msg(pmt::pmt_t msg)
     }
 
     msg_meta = pmt::car(msg);
-    pmt::print(msg_meta);
     msg_vect = pmt::cdr(msg);
     input_length = pmt::blob_length(msg_vect);
     payload_length = input_length - 4;  /* first 4 bytes (SFD & PHR) are not part of the payload */
