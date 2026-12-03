@@ -28,6 +28,17 @@ RSSI_TAG_SYMBOLS = 20  # number of symbols to evaluate per RSSI-tag; should be <
 # symbols the estimate catches the squelch's rising edge and the same tests collapse.
 DC_CORRECTION_SYMBOLS = 20
 
+# Time constant of the squelch's power estimate, in symbols. It is set in symbols rather
+# than samples because it decides how quickly the squelch closes after a burst: a frame and
+# the acknowledgement that follows it are from different devices, whose carrier offsets
+# can differ by more than the frequency deviation, so the squelch has to close in the gap
+# between them for the DC correction to estimate the second one afresh. A fixed 100 samples
+# took anywhere from 5 to 25 symbols depending on the rate the chain ran at, and at the
+# multi-channel receiver's default 4 samples per symbol it merged acknowledgements into
+# the frames before them. Measured on gr-wisun-test-suite's wideband recordings, 10 symbols
+# receives every packet at that rate; 5 is too short and loses frames instead.
+SQUELCH_TIME_CONSTANT_SYMBOLS = 10
+
 # Number of leading bits of a packet that data whitening does not cover: the SFD, plus the
 # PHY header. For a coded packet the PHY header is the first interleaver block, twice as
 # long on air, and it is the one part of the frame that is not whitened.
@@ -65,10 +76,11 @@ class baseband_channel_receiver(gr.hier_block2):
         ##################################################
         # Blocks
         ##################################################
+        squelch_alpha = 1 / (SQUELCH_TIME_CONSTANT_SYMBOLS * self._samples_per_symbol)
         if gated_power_squelch:
-            self.power_squelch_block = wisun.gated_power_squelch_relative_cc(20, 0.01, 1000)
+            self.power_squelch_block = wisun.gated_power_squelch_relative_cc(20, squelch_alpha, 1000)
         else:
-            self.power_squelch_block = wisun.power_squelch_relative_cc(20, 0.01)
+            self.power_squelch_block = wisun.power_squelch_relative_cc(20, squelch_alpha)
         self.rssi_tag_block = wisun.rssi_tag_cc(self._samples_per_symbol * RSSI_TAG_SYMBOLS)
         self.fm_demod_block = analog.quadrature_demod_cf(1)
         self.dc_correction_block = wisun.tag_based_dc_correction_ff('squelch_sob', 'squelch_eob',

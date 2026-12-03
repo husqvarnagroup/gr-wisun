@@ -32,11 +32,11 @@ static const double settling_time_constants = 1;
  * would take the floor up to the signal level and close the squelch mid-packet, so it has
  * to be comfortably longer than the longest transmission.
  *
- * The alpha the receive chain uses puts a time constant at a hundred samples, so this is
- * a window of one to two million samples: at the sample rates in use, something between
- * one and a few seconds. The longest SUN FSK frame is a third of a second, so any real
+ * The receive chain sets the time constant to 10 symbols, so this is a window of one to
+ * two hundred thousand symbols: between a third of a second and four seconds over the SUN
+ * FSK symbol rates. The longest frame, coded, is some 33 thousand symbols, so any real
  * traffic leaves idle time inside the window, and recovery from a bad estimate takes
- * seconds rather than the rest of the run.
+ * seconds at most rather than the rest of the run.
  */
 static const double half_window_time_constants = 10000;
 

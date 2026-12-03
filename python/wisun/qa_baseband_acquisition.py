@@ -140,6 +140,33 @@ class qa_baseband_acquisition(gr_unittest.TestCase):
         self.assertEqual(len(packets), 1)
         self.assertEqual(packets[0][4:], fec.append_fcs(payload))
 
+    def test_003_an_acknowledgement_right_after_a_frame_is_received(self):
+        """A second frame shortly after the first, from another device, must be received.
+
+        The two carry opposite carrier offsets, as two devices with different crystals do,
+        so the second is only received if the squelch closes in the gap and the DC
+        correction estimates again. A squelch whose time constant is a fixed number of
+        samples takes longer to close at more samples per symbol, and once the gap is
+        shorter than that it merges the two bursts.
+        """
+        rng = np.random.default_rng(1)
+
+        def noise(n):
+            return (rng.normal(0, NOISE_AMPLITUDE, n) + 1j * rng.normal(0, NOISE_AMPLITUDE, n)).astype(np.complex64)
+
+        def burst(bits, carrier_offset):
+            symbols = np.repeat([DEVIATION if bit else -DEVIATION for bit in bits], SAMPLES_PER_SYMBOL)
+            return np.exp(1j * np.cumsum(symbols + carrier_offset)).astype(np.complex64)
+
+        frame, ack = fec.append_fcs(bytes(range(40))), fec.append_fcs(bytes(range(3)))
+        gap = 60 * SAMPLES_PER_SYMBOL
+        samples = np.concatenate([noise(NOISE_SAMPLES), burst(frame_bits(frame, 8), CARRIER_OFFSET), noise(gap),
+                                  burst(frame_bits(ack, 8), -CARRIER_OFFSET), noise(NOISE_SAMPLES)])
+        tb = baseband_receiver(samples)
+        tb.run()
+
+        self.assertEqual([packet[4:] for packet in tb.packets()], [frame, ack])
+
 
 if __name__ == '__main__':
     gr_unittest.run(qa_baseband_acquisition)
