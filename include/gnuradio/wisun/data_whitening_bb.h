@@ -22,6 +22,10 @@ namespace wisun {
  * operation is symmetrical, the same block can be used for whitening (sender) and
  * de-whitening (receiver).
  *
+ * A packet whose PHY header says it is not whitened, through a
+ * "wisun-packet-phr-data-whitening" tag of value 0 inside the header, is passed through
+ * unmodified. Without that tag, every packet is taken to be whitened.
+ *
  * Note: the PN9 used in Wi-SUN does not use the common polynomial x⁹ + x⁵ + 1, but rather
  * the polynomial x⁹ + x⁴ + 1 (feedback taken from 9th and 4th stage of shift register).
  */

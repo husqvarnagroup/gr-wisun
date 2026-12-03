@@ -199,6 +199,28 @@ class qa_data_whitening_bb(gr_unittest.TestCase):
 
         self.assertEqual(list(dst.data())[42:], PN9_EXAMPLE_DATA)
 
+    def test_007_a_packet_without_whitening_is_passed_through(self):
+        """The PHY header's data whitening bit must be honoured, per packet.
+
+        A packet whose header says it is not whitened passes unmodified; the next packet,
+        whitened again, is de-whitened from the start of the sequence.
+        """
+        header = [0] * 32
+        src_data = header + [0] * 24 + header + [0] * 24
+        src = blocks.vector_source_b(src_data,
+                                     tags=(make_tag("wisun-packet", 7, 0),
+                                           make_tag("wisun-packet-phr-data-whitening", 0, 20),
+                                           make_tag("wisun-packet", 7, 56),
+                                           make_tag("wisun-packet-phr-data-whitening", 1, 76)))
+        blk = data_whitening_bb("wisun-packet", 32)
+        dst = blocks.vector_sink_b()
+        self.tb.connect(src, blk, dst)
+        self.tb.run()
+
+        result = list(dst.data())
+        self.assertEqual(result[:56], [0] * 56)
+        self.assertEqual(result[88:], PN9_EXAMPLE_DATA)
+
 
 if __name__ == '__main__':
     gr_unittest.run(qa_data_whitening_bb)

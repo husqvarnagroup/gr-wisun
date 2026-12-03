@@ -7,6 +7,7 @@
 
 #include "data_whitening_bb_impl.h"
 #include <gnuradio/io_signature.h>
+#include <algorithm>
 
 namespace gr {
 namespace wisun {
@@ -32,6 +33,8 @@ data_whitening_bb_impl::data_whitening_bb_impl(const std::string packet_tag,
                      gr::io_signature::make(1, 1, sizeof(input_type)),
                      gr::io_signature::make(1, 1, sizeof(output_type))),
       d_packet_tag_key(pmt::string_to_symbol(packet_tag)),
+      d_whitening_tag_key(pmt::string_to_symbol("wisun-packet-phr-data-whitening")),
+      d_whitening(true),
       d_header_bits(header_bits),
       d_header_bits_remaining(0),
       d_payload_bits_remaining(0),
@@ -61,6 +64,8 @@ void data_whitening_bb_impl::start_packet(long packet_octets)
     d_header_bits_remaining = d_header_bits;
     d_payload_bits_remaining = (int)(packet_bits - d_header_bits);
     d_pn9_state = pn9_seed;
+    /* until the PHY header says otherwise */
+    d_whitening = true;
 }
 
 int data_whitening_bb_impl::work(int noutput_items,
@@ -70,12 +75,10 @@ int data_whitening_bb_impl::work(int noutput_items,
     auto in = static_cast<const input_type*>(input_items[0]);
     auto out = static_cast<output_type*>(output_items[0]);
 
-    /* TODO check if data whitening is enabled for each packet */
-
-    /* find all packet tags in this window */
+    /* find all packet and data whitening tags in this window */
     std::vector<tag_t> tags;
-    get_tags_in_range(
-        tags, 0, nitems_read(0), nitems_read(0) + noutput_items, d_packet_tag_key);
+    get_tags_in_range(tags, 0, nitems_read(0), nitems_read(0) + noutput_items);
+    std::sort(tags.begin(), tags.end(), tag_t::offset_compare);
     size_t next_tag = 0;
 
     // do signal processing
@@ -86,8 +89,13 @@ int data_whitening_bb_impl::work(int noutput_items,
          */
         while (next_tag < tags.size() &&
                tags[next_tag].offset == nitems_read(0) + (uint64_t)i) {
-            start_packet(pmt::to_long(tags[next_tag].value));
-            next_tag++;
+            const tag_t& tag = tags[next_tag++];
+            if (pmt::eq(tag.key, d_packet_tag_key)) {
+                start_packet(pmt::to_long(tag.value));
+            } else if (pmt::eq(tag.key, d_whitening_tag_key)) {
+                /* the tag sits inside the header, so it precedes the payload */
+                d_whitening = pmt::to_long(tag.value) != 0;
+            }
         }
 
         if (d_header_bits_remaining) { /* ignore packet header (no data whitening) */
@@ -98,7 +106,7 @@ int data_whitening_bb_impl::work(int noutput_items,
             const uint16_t pn9_next_bit = ((d_pn9_state >> 8) ^ (d_pn9_state >> 3)) & 1;
             d_pn9_state = ((d_pn9_state << 1) | pn9_next_bit) & 0x1ff;
             /* apply whitening to next bit */
-            out[i] = in[i] ^ pn9_next_bit;
+            out[i] = d_whitening ? in[i] ^ pn9_next_bit : in[i];
             d_payload_bits_remaining--;
         } else {
             /* copy unmodified data */
