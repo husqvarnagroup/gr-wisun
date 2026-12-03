@@ -7,8 +7,10 @@
 
 """Hierarchical block to receive a single channel on baseband."""
 
+import math
+
 import pmt
-from gnuradio import analog, blocks, digital, gr, pdu, wisun
+from gnuradio import analog, blocks, digital, filter, gr, pdu, wisun
 from gnuradio.wisun.parameters import SUN_FSK_SFD_CODED, SUN_FSK_SFD_UNCODED
 
 RSSI_TAG_SYMBOLS = 20  # number of symbols to evaluate per RSSI-tag; should be < preamble length
@@ -46,6 +48,14 @@ SQUELCH_THRESHOLD_DB = 14
 # the frames before them. Measured on gr-wisun-test-suite's wideband recordings, 10 symbols
 # receives every packet at that rate; 5 is too short and loses frames instead.
 SQUELCH_TIME_CONSTANT_SYMBOLS = 10
+
+# Limit on the discriminator output ahead of the post-detection filter, as a multiple of the
+# frequency deviation of a modulation index of 1. A clipped or faded burst makes the phase
+# jump, which the discriminator turns into a spike of up to pi; unfiltered, a spike only
+# costs a bit if the symbol synchronizer happens to sample it, but the filter spreads it
+# over a whole symbol. Twice the deviation of h = 1 leaves room for that signal plus a
+# carrier offset of half the symbol rate; 1.5 times already clips the signal itself.
+DISCRIMINATOR_LIMIT = 2
 
 # Number of leading bits of a packet that data whitening does not cover: the SFD, plus the
 # PHY header. For a coded packet the PHY header is the first interleaver block, twice as
@@ -91,6 +101,13 @@ class baseband_channel_receiver(gr.hier_block2):
             self.power_squelch_block = wisun.power_squelch_relative_cc(SQUELCH_THRESHOLD_DB, squelch_alpha)
         self.rssi_tag_block = wisun.rssi_tag_cc(self._samples_per_symbol * RSSI_TAG_SYMBOLS)
         self.fm_demod_block = analog.quadrature_demod_cf(1)
+        # Post-detection filter: a moving average over one symbol, i.e. integrate and dump
+        # with the dump left to the symbol synchronizer. Measured against
+        # gr-wisun-test-suite's noise sweeps, it receives packets 1 to 3 dB further down.
+        limit = DISCRIMINATOR_LIMIT * math.pi / self._samples_per_symbol
+        self.limiter_block = analog.rail_ff(-limit, limit)
+        self.post_detection_filter_block = filter.fir_filter_fff(
+            1, [1 / self._samples_per_symbol] * self._samples_per_symbol)
         self.dc_correction_block = wisun.tag_based_dc_correction_ff('squelch_sob', 'squelch_eob',
                                                                     self._samples_per_symbol * DC_CORRECTION_SYMBOLS)
         self.agc_block = analog.agc_ff(1e-4, 1.0, 1.0, 1.5)
@@ -145,7 +162,9 @@ class baseband_channel_receiver(gr.hier_block2):
         self.connect((self, 0), (self.power_squelch_block, 0))
         self.connect((self.power_squelch_block, 0), (self.rssi_tag_block, 0))
         self.connect((self.rssi_tag_block, 0), (self.fm_demod_block, 0))
-        self.connect((self.fm_demod_block, 0), (self.dc_correction_block, 0))
+        self.connect((self.fm_demod_block, 0), (self.limiter_block, 0))
+        self.connect((self.limiter_block, 0), (self.post_detection_filter_block, 0))
+        self.connect((self.post_detection_filter_block, 0), (self.dc_correction_block, 0))
         self.connect((self.dc_correction_block, 0), (self.agc_block, 0))
         self.connect((self.agc_block, 0), (self.symbol_sync_block, 0))
         self.connect((self.symbol_sync_block, 0), (self.binary_slicer_block, 0))
