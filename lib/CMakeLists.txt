@@ -26,6 +26,7 @@ list(APPEND wisun_sources
     pdu_fcs_check_impl.cc
     pdu_fec_decode_impl.cc
     power_squelch_relative_cc_impl.cc
+    preamble_timing_estimator_ff_impl.cc
     rssi_tag_cc_impl.cc
     tag_based_dc_correction_ff_impl.cc)
 

@@ -22,5 +22,6 @@ install(FILES api.h
     pdu_fcs_check.h
     pdu_fec_decode.h
     power_squelch_relative_cc.h
+    preamble_timing_estimator_ff.h
     rssi_tag_cc.h
     tag_based_dc_correction_ff.h DESTINATION include/gnuradio/wisun)
