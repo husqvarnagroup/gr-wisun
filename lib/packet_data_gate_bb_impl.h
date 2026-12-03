@@ -16,11 +16,14 @@ namespace wisun {
 class packet_data_gate_bb_impl : public packet_data_gate_bb
 {
 private:
-    std::string d_length_tag;
+    pmt::pmt_t d_length_tag_key;
     int d_remaining_samples;
+    /* the current packet was cut short; the rest of it is filled with zeros */
+    bool d_padding;
     bool d_packet_rssi_tag_done;
     bool d_packet_rssi_first_tag_discarded;
-    bool d_packet_rssi_threshold_warning_done;
+    /* input offset of the current packet's length tag, to tell it from the next one's */
+    uint64_t d_current_packet_input_offset;
     uint64_t d_current_packet_absolute_offset;
     double d_packet_rssi;
     int16_t d_channel;
