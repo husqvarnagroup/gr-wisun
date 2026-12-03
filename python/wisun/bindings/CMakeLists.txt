@@ -37,6 +37,7 @@ list(APPEND wisun_python_files
     pdu_fcs_check_python.cc
     pdu_fec_decode_python.cc
     power_squelch_relative_cc_python.cc
+    preamble_timing_estimator_ff_python.cc
     rssi_tag_cc_python.cc
     tag_based_dc_correction_ff_python.cc python_bindings.cc)
 
