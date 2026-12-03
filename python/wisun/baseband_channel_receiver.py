@@ -111,6 +111,12 @@ class baseband_channel_receiver(gr.hier_block2):
         self.dc_correction_block = wisun.tag_based_dc_correction_ff('squelch_sob', 'squelch_eob',
                                                                     self._samples_per_symbol * DC_CORRECTION_SYMBOLS)
         self.agc_block = analog.agc_ff(1e-4, 1.0, 1.0, 1.5)
+        # starts the symbol synchronizer on the timing of each preamble, right where the
+        # burst starts: the estimate is not affected by the carrier offset the DC correction
+        # has yet to remove, and a reset any later breaks a run of preamble symbols the
+        # correlator is already counting. Left to itself, the loop can sit on the zero
+        # crossings of the preamble until the data arrives.
+        self.preamble_timing_block = wisun.preamble_timing_estimator_ff('squelch_sob', self._samples_per_symbol)
         # loop bandwidth and damping, measured against gr-wisun-test-suite's SNR,
         # carrier-offset and clock-error sweeps rather than taken from a textbook: 0.18/1.0
         # beat the previous 0.045/1 in aggregate on all three, on a plateau spanning
@@ -166,7 +172,8 @@ class baseband_channel_receiver(gr.hier_block2):
         self.connect((self.limiter_block, 0), (self.post_detection_filter_block, 0))
         self.connect((self.post_detection_filter_block, 0), (self.dc_correction_block, 0))
         self.connect((self.dc_correction_block, 0), (self.agc_block, 0))
-        self.connect((self.agc_block, 0), (self.symbol_sync_block, 0))
+        self.connect((self.agc_block, 0), (self.preamble_timing_block, 0))
+        self.connect((self.preamble_timing_block, 0), (self.symbol_sync_block, 0))
         self.connect((self.symbol_sync_block, 0), (self.binary_slicer_block, 0))
         self.connect((self.binary_slicer_block, 0), (self.correlate_sync_word_block, 0))
         self.connect((self.correlate_sync_word_block, 0), (self.packet_data_gate_block, 0))

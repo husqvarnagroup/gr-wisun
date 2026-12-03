@@ -236,8 +236,8 @@ PHY type 1, mode 3:
 | 2 (default)      | 4                  | 20 of 20        | 1×                       |
 | 4                | 8                  | 20 of 20        | 1.65×                    |
 
-On the same exchange recorded at too high a gain, 1 and 4 each miss a
-frame that the default receives.
+On the same exchange recorded at too high a gain, 1 misses a frame that
+2 and 4 receive.
 
 In a separate terminal:
 
