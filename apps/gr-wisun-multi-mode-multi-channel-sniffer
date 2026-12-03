@@ -52,6 +52,9 @@ class GrWisunMultiModeMultiChannelSniffer(gr.top_block):
         osmosdr_source.set_bb_gain(0, 0)
         osmosdr_source.set_bandwidth(0, 0)
 
+        # one pcapng header block after all receivers, so that the stream has one section
+        # header and interface description, ahead of every packet
+        add_pcapng_header = wisun.pdu_add_pcapng_header(True, True, True)
         pdu_to_tagged_stream = pdu.pdu_to_tagged_stream(gr.types.byte_t, 'packet_len')
         file_sink = blocks.file_sink(gr.sizeof_char*1, dest_file, False)
         file_sink.set_unbuffered(True)
@@ -80,7 +83,8 @@ class GrWisunMultiModeMultiChannelSniffer(gr.top_block):
                                                                   metadata=metadata,
                                                                   channels_outside_mask=
                                                                   wisun_config.channels_outside_mask(),
-                                                                  oversampling=oversampling)
+                                                                  oversampling=oversampling,
+                                                                  pcapng=False)
             receivers.append(multi_channel_receiver)
 
         ##################################################
@@ -88,7 +92,8 @@ class GrWisunMultiModeMultiChannelSniffer(gr.top_block):
         ##################################################
         for receiver in receivers:
             self.connect((osmosdr_source, 0), (receiver, 0))
-            self.msg_connect((receiver, 'pdus'), (pdu_to_tagged_stream, 'pdus'))
+            self.msg_connect((receiver, 'pdus'), (add_pcapng_header, 'pdus'))
+        self.msg_connect((add_pcapng_header, 'pdus'), (pdu_to_tagged_stream, 'pdus'))
         self.connect((pdu_to_tagged_stream, 0), (file_sink, 0))
 
 

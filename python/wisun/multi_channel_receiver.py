@@ -33,12 +33,17 @@ class multi_channel_receiver(gr.hier_block2):
     """Block to receive Wi-SUN packets from multiple channels using polyphase channelizer."""
 
     def __init__(self, sample_rate, center_frequency, channel_0_frequency, channel_spacing, symbol_rate, channels,
-                 fec=False, metadata=None, channels_outside_mask=None, oversampling=DEFAULT_OVERSAMPLING):
+                 fec=False, metadata=None, channels_outside_mask=None, oversampling=DEFAULT_OVERSAMPLING,
+                 pcapng=True):
         """Initialize block.
 
         `oversampling` multiplies the samples per symbol the channel receivers work at; see
         DEFAULT_OVERSAMPLING for why it is not 1. The channelizer requires it to divide the
         number of channels.
+
+        With `pcapng` set, the output is a pcapng stream; without, bare PDUs, for a caller
+        merging several receivers into one stream, which then needs one pcapng header block
+        of its own after the merge.
         """
         gr.hier_block2.__init__(self,
                                 "multi_channel_receiver",
@@ -110,6 +115,16 @@ class multi_channel_receiver(gr.hier_block2):
         self.duplicate_monitor = wisun.pdu_duplicate_monitor()
         self.connect((self, 0), (pfb_channelizer, 0))
         self.message_port_register_hier_out('pdus')
+        # one pcapng header block for all channels: it writes the section header and
+        # interface description once, and handles its messages one at a time, so no packet
+        # can end up between those and in a section that has no interface described yet
+        if pcapng:
+            self.pcapng_header = wisun.pdu_add_pcapng_header(True, True, True)
+            self.msg_connect((self.pcapng_header, 'pdus'), (self, 'pdus'))
+            output = self.pcapng_header
+        else:
+            self.pcapng_header = None
+            output = self
 
         covered_channels = set()
         for pfb_channel in range(n_channels):
@@ -137,12 +152,10 @@ class multi_channel_receiver(gr.hier_block2):
                     gated_power_squelch=True,
                     metadata=metadata,
                     outside_channel_mask=wisun_channel in channels_outside_mask)
-                add_pcap_hdr = wisun.pdu_add_pcapng_header(True, True, True)
                 self.connect((pfb_channelizer, pfb_channel), (baseband_channel_receiver, 0))
-                self.msg_connect((baseband_channel_receiver, 'pdus'), (add_pcap_hdr, 'pdus'))
+                self.msg_connect((baseband_channel_receiver, 'pdus'), (output, 'pdus'))
                 self.msg_connect((baseband_channel_receiver, 'pdus'),
                                  (self.duplicate_monitor, 'pdus'))
-                self.msg_connect((add_pcap_hdr, 'pdus'), (self, 'pdus'))
             else:
                 null_sink = blocks.null_sink(gr.sizeof_gr_complex)
                 self.connect((pfb_channelizer, pfb_channel), null_sink)
