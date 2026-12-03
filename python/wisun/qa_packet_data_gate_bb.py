@@ -159,6 +159,28 @@ class qa_packet_data_gate_bb(gr_unittest.TestCase):
 
         self.assertEqual(list(dst.data()), payload)
 
+    def test_005_tags_after_2_pow_31_discarded_bits(self):
+        """Test that tags still land on their packets once the discarded input outgrows an int.
+
+        The gate discards nearly all of its input, so input and output counts drift apart by
+        2**31 within hours of a live run.
+        """
+        repetition = 1 << 20
+        packet_bits = 32
+        repetitions = (1 << 31) // repetition + 50
+        # vector_source repeats the tag with the data
+        src = blocks.vector_source_b([1] * packet_bits + [0] * (repetition - packet_bits), True, 1,
+                                     tags=(make_tag("wisun-packet", packet_bits // 8, 0),))
+        head = blocks.head(gr.sizeof_char, repetitions * repetition)
+        blk = packet_data_gate_bb("wisun-packet")
+        dst = blocks.vector_sink_b()
+        self.tb.connect(src, head, blk, dst)
+        self.tb.run()
+
+        offsets = [tag.offset for tag in dst.tags() if pmt.symbol_to_string(tag.key) == "wisun-packet"]
+        self.assertEqual(len(dst.data()), repetitions * packet_bits)
+        self.assertEqual(offsets, [i * packet_bits for i in range(repetitions)])
+
 
 if __name__ == '__main__':
     gr_unittest.run(qa_packet_data_gate_bb)
