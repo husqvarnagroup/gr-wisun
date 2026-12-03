@@ -188,6 +188,32 @@ class qa_baseband_acquisition(gr_unittest.TestCase):
 
         self.assertEqual([packet[4:] for packet in tb.packets()], [fec.append_fcs(payload)])
 
+    def test_005_every_burst_start_phase_acquires_the_preamble(self):
+        """Wherever a burst starts within a symbol, the preamble must be acquired in full.
+
+        Left to itself, the symbol synchronizer can settle on the zero crossings of the
+        alternating preamble - the equilibrium of its timing error detector where the error
+        is zero - and slice it as a constant until the data arrives. Which start phase does
+        that depends on the loop, so the burst is shifted in half-sample steps across a
+        whole symbol, and every shift must leave the correlator most of the preamble.
+        """
+        payload = bytes(range(40))
+        # a few symbols past the frame, so that shifting does not cut into its last one
+        bits = frame_bits(fec.append_fcs(payload), 8) + [0, 1] * 4
+        symbols = np.repeat([DEVIATION if bit else -DEVIATION for bit in bits], SAMPLES_PER_SYMBOL)
+        phase = np.cumsum(symbols + CARRIER_OFFSET)
+        lengths = []
+        for shift in np.arange(0, SAMPLES_PER_SYMBOL, 0.5):
+            shifted = np.interp(np.arange(len(phase)) - shift, np.arange(len(phase)), phase)
+            rng = np.random.default_rng(1)
+            samples = np.concatenate([noise(rng, NOISE_SAMPLES), np.exp(1j * shifted).astype(np.complex64),
+                                      noise(rng, NOISE_SAMPLES)])
+            tb = baseband_receiver(samples)
+            tb.run()
+            self.assertEqual([packet[4:] for packet in tb.packets()], [fec.append_fcs(payload)], msg=f"shift {shift}")
+            lengths.append(tb.metadata(0, 'wisun-preamble-length'))
+        self.assertGreaterEqual(min(lengths), 40, msg=f"preamble lengths {lengths}")
+
 
 if __name__ == '__main__':
     gr_unittest.run(qa_baseband_acquisition)
