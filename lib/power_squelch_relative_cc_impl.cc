@@ -53,27 +53,27 @@ int power_squelch_relative_cc_impl::work(int noutput_items,
         noise_floor_pwr_updated |=
             d_tracker.update(in[i].real() * in[i].real() + in[i].imag() * in[i].imag());
 
-        if (d_output_active) {
-            out[i] = in[i];
-
-            if (!d_tracker.above_threshold()) {
-                d_output_active = false;
-                gr::block::add_item_tag(0,
-                                        this->nitems_written(0) + i,
-                                        pmt::string_to_symbol("squelch_eob"),
-                                        pmt::from_double(d_tracker.power()));
-            }
-        } else {
-            out[i] = 0;
-
-            if (d_tracker.above_threshold()) {
-                d_output_active = true;
-                gr::block::add_item_tag(0,
-                                        this->nitems_written(0) + i + 1,
-                                        pmt::string_to_symbol("squelch_sob"),
-                                        pmt::from_double(d_tracker.power()));
-            }
+        /*
+         * Decide on this sample before passing it, and tag the first item of the new
+         * state, as gated_power_squelch_relative_cc does: squelch_eob names the first item
+         * that is no longer signal, which is where tag_based_dc_correction_ff takes the
+         * usable range to end.
+         */
+        if (d_output_active && !d_tracker.above_threshold()) {
+            d_output_active = false;
+            gr::block::add_item_tag(0,
+                                    this->nitems_written(0) + i,
+                                    pmt::string_to_symbol("squelch_eob"),
+                                    pmt::from_double(d_tracker.power()));
+        } else if (!d_output_active && d_tracker.above_threshold()) {
+            d_output_active = true;
+            gr::block::add_item_tag(0,
+                                    this->nitems_written(0) + i,
+                                    pmt::string_to_symbol("squelch_sob"),
+                                    pmt::from_double(d_tracker.power()));
         }
+
+        out[i] = d_output_active ? in[i] : gr_complex(0);
     }
 
     if (noise_floor_pwr_updated) {
