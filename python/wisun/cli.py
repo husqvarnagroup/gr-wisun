@@ -173,12 +173,14 @@ def build_configuration(regulatory_domain, channel_plan_id, phy_mode_id, allowed
         outside = ", ".join(str(channel) for channel in config.channels_outside_mask())
         sys.stderr.write(f"WARNING: receiving channels the regulatory channel mask excludes: {outside}\n"
                          "         (pass --mask-channels-only to skip them)\n")
-    print(f"Radio configuration{label}:")
-    tabular_pretty_print(config.radio_configuration().info())
 
+    # before the radio configuration, which only FSK modes have
     if config.is_ofdm():
         sys.stderr.write("ERROR: OFDM modes are not (yet) supported.\n")
         sys.exit(1)
+
+    print(f"Radio configuration{label}:")
+    tabular_pretty_print(config.radio_configuration().info())
 
     return config
 

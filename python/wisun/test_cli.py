@@ -7,6 +7,8 @@
 
 import signal
 
+import pytest
+
 from . import cli
 
 
@@ -53,3 +55,11 @@ def test_run_until_interrupted_stops_on_enter(monkeypatch):
     cli.run_until_interrupted(flow_graph)
 
     assert flow_graph.calls == ["start", "stop", "wait"]
+
+
+def test_build_configuration_rejects_ofdm(capsys):
+    """An OFDM mode must end in the error message rather than a traceback."""
+    with pytest.raises(SystemExit) as exit_info:
+        cli.build_configuration("EU", 33, 0x54)
+    assert exit_info.value.code == 1
+    assert "OFDM modes are not (yet) supported" in capsys.readouterr().err
