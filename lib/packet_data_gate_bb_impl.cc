@@ -113,7 +113,8 @@ int packet_data_gate_bb_impl::general_work(int noutput_items,
          */
         int num_to_process =
             std::min({ d_remaining_samples, ninput_items[0], noutput_items });
-        int current_tag_offset = nitems_read(0) - nitems_written(0);
+        /* 64 bits: the discarded input outgrows an int within hours */
+        const uint64_t current_tag_offset = nitems_read(0) - nitems_written(0);
         /* propagate tags manually, adjusting offset */
         get_tags_in_range(tags, 0, nitems_read(0), nitems_read(0) + num_to_process);
         for (size_t i = 0; i < tags.size(); i++) {
