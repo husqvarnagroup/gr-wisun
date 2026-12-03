@@ -10,7 +10,6 @@ holds the one copy of each of those, so that adding a regulatory domain or a PHY
 not mean editing four listings that have to agree.
 """
 
-import contextlib
 import os
 import signal
 import stat
@@ -26,7 +25,6 @@ from .configuration import (
     UnsupportedWiSunPhyModeIdException,
     WiSunConfiguration,
 )
-from .multi_channel_receiver import DEFAULT_OVERSAMPLING
 from .parameters import (
     WISUN_CHANNEL_PLANS,
     WISUN_COUNTRY_CODES,
@@ -73,6 +71,9 @@ def add_oversampling_argument(parser):
     Only the multi-channel applications take it; it is what sets the samples per symbol the
     channel receivers work at.
     """
+    # imported here: it needs GNU Radio, which nothing else in this module does
+    from .multi_channel_receiver import DEFAULT_OVERSAMPLING
+
     parser.add_argument('--oversampling', type=int, default=DEFAULT_OVERSAMPLING,
                         help="Channelizer oversampling; multiplies the samples per symbol the "
                              "channel receivers work at, and the CPU they need. Must divide the "
@@ -185,6 +186,9 @@ def build_configuration(regulatory_domain, channel_plan_id, phy_mode_id, allowed
 def run_until_interrupted(flow_graph, after_start=None):
     """Run a flow graph until Enter is pressed or a termination signal arrives.
 
+    Without a terminal to press Enter on (stdin at end of file, as under nohup or systemd),
+    only a signal or the flow graph finishing ends the run.
+
     `after_start` is called once the flow graph is running, for anything that can only be
     asked of a started graph.
     """
@@ -199,7 +203,10 @@ def run_until_interrupted(flow_graph, after_start=None):
     flow_graph.start()
     if after_start is not None:
         after_start()
-    with contextlib.suppress(EOFError):
+    try:
         input('Press Enter to quit:\n')
+    except EOFError:
+        # wait() polls, so the signal handlers above still run
+        flow_graph.wait()
     flow_graph.stop()
     flow_graph.wait()
