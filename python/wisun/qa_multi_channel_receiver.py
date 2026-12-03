@@ -71,6 +71,14 @@ class qa_multi_channel_receiver(gr_unittest.TestCase):
         with self.assertRaises(AssertionError):
             build(oversampling=3)  # 8 channels / 3 is not an integer
 
+    def test_005_all_channels_share_one_pcapng_header_block(self):
+        """One block writes the pcapng framing for every channel, and none without pcapng."""
+        receiver = build(oversampling=1, channels=(0, 1, 2))
+        self.assertIsNotNone(receiver.pcapng_header)
+        receiver = wisun.multi_channel_receiver(SAMPLE_RATE, CHANNEL_0 + 2 * CHANNEL_SPACING, CHANNEL_0,
+                                                CHANNEL_SPACING, SYMBOL_RATE, [0, 1], pcapng=False)
+        self.assertIsNone(receiver.pcapng_header)
+
 
 if __name__ == '__main__':
     gr_unittest.run(qa_multi_channel_receiver)
