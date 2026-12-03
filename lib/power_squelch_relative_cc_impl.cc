@@ -59,7 +59,7 @@ int power_squelch_relative_cc_impl::work(int noutput_items,
          * that is no longer signal, which is where tag_based_dc_correction_ff takes the
          * usable range to end.
          */
-        if (d_output_active && !d_tracker.above_threshold()) {
+        if (d_output_active && !d_tracker.above_close_threshold()) {
             d_output_active = false;
             gr::block::add_item_tag(0,
                                     this->nitems_written(0) + i,

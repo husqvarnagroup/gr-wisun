@@ -14,7 +14,7 @@
 /* BINDTOOL_GEN_AUTOMATIC(0)                                                       */
 /* BINDTOOL_USE_PYGCCXML(0)                                                        */
 /* BINDTOOL_HEADER_FILE(power_squelch_relative_cc.h) */
-/* BINDTOOL_HEADER_FILE_HASH(1b2e4ffeb358c00d8f85d953da5368db)                     */
+/* BINDTOOL_HEADER_FILE_HASH(1dcba2e6490c5a69e2748e9044fb728d)                     */
 /***********************************************************************************/
 
 #include <pybind11/complex.h>

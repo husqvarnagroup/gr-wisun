@@ -52,6 +52,12 @@ public:
     /*! \brief Whether the smoothed power is at or above the threshold. */
     bool above_threshold() const { return d_pwr >= d_absolute_threshold; }
 
+    /*!
+     * \brief Whether the smoothed power is at or above the closing threshold, which is
+     * below the threshold by a fixed hysteresis.
+     */
+    bool above_close_threshold() const { return d_pwr >= d_close_threshold; }
+
     double power() const { return d_pwr; }
     double noise_floor() const { return d_noise_floor_pwr; }
     double threshold() const { return d_absolute_threshold; }
@@ -75,6 +81,7 @@ private:
     filter::single_pole_iir<double, double, double> d_iir;
     double d_relative_threshold;
     double d_absolute_threshold;
+    double d_close_threshold;
     double d_pwr;
     double d_noise_floor_pwr;
 

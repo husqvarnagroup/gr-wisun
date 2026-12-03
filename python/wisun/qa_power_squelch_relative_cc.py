@@ -93,6 +93,23 @@ class qa_power_squelch_relative_cc(gr_unittest.TestCase):
         # once closed it must stay closed, so the tail of the output is muted
         self.assertEqual(dst.data()[-1], 0)
 
+    def test_003_a_dip_above_the_closing_threshold_keeps_the_squelch_open(self):
+        """The squelch closes only 3 dB below the threshold that opened it.
+
+        With an amplitude of 1e-9 as the noise floor and a 30 dB threshold, an amplitude of
+        2.6e-8 is 1.7 dB below the threshold, so it must not close the squelch.
+        """
+        dip = 2.6e-8
+        src = blocks.vector_source_c([1e-9] * 10 + [1] * 10 + [dip] * 10 + [1e-9] * 10)
+        blk = power_squelch_relative_cc(30, 1)
+        dst = blocks.vector_sink_c()
+        self.tb.connect(src, blk, dst)
+        self.tb.run()
+
+        self.assertComplexTuplesAlmostEqual(dst.data(), [0] * 10 + [1] * 10 + [dip] * 10 + [0] * 10, places=12)
+        self.assertEqual([(str(tag.key), tag.offset) for tag in dst.tags()],
+                         [("squelch_sob", 10), ("squelch_eob", 30)])
+
 
 if __name__ == '__main__':
     gr_unittest.run(qa_power_squelch_relative_cc)

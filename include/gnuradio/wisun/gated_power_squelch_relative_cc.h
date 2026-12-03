@@ -30,6 +30,7 @@ public:
      * wisun::gated_power_squelch_relative_cc.
      * \param relative_threshold Relative threshold for signal level above noise floor in
      * dB (i.e. this is the threshold to *unsquelch* and should be a positive number).
+     * The squelch closes again 3 dB below it.
      * \param alpha Gain of averaging filter.
      * \param trailing_samples Number of trailing samples after signal drops below
      * threshold. May be needed to make sure downstream blocks have enough samples to
