@@ -53,17 +53,21 @@ def frame_bits(psdu, preamble_octets):
     return preamble + sfd + phr + [bit ^ m for bit, m in zip(psdu_bits, mask, strict=True)]
 
 
+def noise(rng, n):
+    """Return n samples of complex Gaussian noise at the level the squelch tracks."""
+    return (rng.normal(0, NOISE_AMPLITUDE, n) + 1j * rng.normal(0, NOISE_AMPLITUDE, n)).astype(np.complex64)
+
+
+def burst(bits, carrier_offset=CARRIER_OFFSET):
+    """Modulate bits as 2-FSK at unit amplitude."""
+    symbols = np.repeat([DEVIATION if bit else -DEVIATION for bit in bits], SAMPLES_PER_SYMBOL)
+    return np.exp(1j * np.cumsum(symbols + carrier_offset)).astype(np.complex64)
+
+
 def modulate(bits, carrier_offset=CARRIER_OFFSET, seed=1):
     """Modulate bits as 2-FSK, framed by noise so the squelch sees a burst."""
     rng = np.random.default_rng(seed)
-    symbols = np.repeat([DEVIATION if bit else -DEVIATION for bit in bits], SAMPLES_PER_SYMBOL)
-    burst = np.exp(1j * np.cumsum(symbols + carrier_offset)).astype(np.complex64)
-
-    def noise():
-        return (rng.normal(0, NOISE_AMPLITUDE, NOISE_SAMPLES)
-                + 1j * rng.normal(0, NOISE_AMPLITUDE, NOISE_SAMPLES)).astype(np.complex64)
-
-    return np.concatenate([noise(), burst, noise()])
+    return np.concatenate([noise(rng, NOISE_SAMPLES), burst(bits, carrier_offset), noise(rng, NOISE_SAMPLES)])
 
 
 class baseband_receiver(gr.top_block):
@@ -145,27 +149,44 @@ class qa_baseband_acquisition(gr_unittest.TestCase):
 
         The two carry opposite carrier offsets, as two devices with different crystals do,
         so the second is only received if the squelch closes in the gap and the DC
-        correction estimates again. A squelch whose time constant is a fixed number of
-        samples takes longer to close at more samples per symbol, and once the gap is
-        shorter than that it merges the two bursts.
+        correction estimates again. The gap is 100 symbols, the 1 ms turnaround time at
+        100 ksym/s, and the bursts are 47 dB above the noise: a squelch time constant of 10
+        symbols closes after some 80 symbols, while the earlier fixed 100 samples took some
+        120 symbols at this rate.
         """
         rng = np.random.default_rng(1)
-
-        def noise(n):
-            return (rng.normal(0, NOISE_AMPLITUDE, n) + 1j * rng.normal(0, NOISE_AMPLITUDE, n)).astype(np.complex64)
-
-        def burst(bits, carrier_offset):
-            symbols = np.repeat([DEVIATION if bit else -DEVIATION for bit in bits], SAMPLES_PER_SYMBOL)
-            return np.exp(1j * np.cumsum(symbols + carrier_offset)).astype(np.complex64)
-
         frame, ack = fec.append_fcs(bytes(range(40))), fec.append_fcs(bytes(range(3)))
-        gap = 60 * SAMPLES_PER_SYMBOL
-        samples = np.concatenate([noise(NOISE_SAMPLES), burst(frame_bits(frame, 8), CARRIER_OFFSET), noise(gap),
-                                  burst(frame_bits(ack, 8), -CARRIER_OFFSET), noise(NOISE_SAMPLES)])
+        amplitude = np.sqrt(2 * NOISE_AMPLITUDE ** 2 * 10 ** (47 / 10))
+        samples = np.concatenate([noise(rng, NOISE_SAMPLES), amplitude * burst(frame_bits(frame, 8)),
+                                  noise(rng, 100 * SAMPLES_PER_SYMBOL),
+                                  amplitude * burst(frame_bits(ack, 8), -CARRIER_OFFSET), noise(rng, NOISE_SAMPLES)])
         tb = baseband_receiver(samples)
         tb.run()
 
         self.assertEqual([packet[4:] for packet in tb.packets()], [frame, ack])
+
+    def test_004_a_weak_frame_opens_the_squelch(self):
+        """A frame 16 dB above the noise in its bandwidth must be received.
+
+        At that ratio the bits are still clean, and what decides whether the frame is
+        received at all is whether the squelch opens. A threshold of 20 dB does not, since
+        the noise floor estimate is a minimum, below the mean noise power. The noise is
+        limited to the signal bandwidth (Carson's rule), as the channel filter ahead of
+        this chain limits it, so that it does not reach the discriminator as clicks.
+        """
+        rng = np.random.default_rng(1)
+        payload = bytes(range(40))
+        cutoff = DEVIATION / (2 * np.pi) + 0.5 / SAMPLES_PER_SYMBOL  # one side, in cycles per sample
+        n = np.arange(-31, 32)
+        taps = 2 * cutoff * np.sinc(2 * cutoff * n) * np.hamming(len(n))
+        silence = np.zeros(NOISE_SAMPLES, dtype=np.complex64)
+        signal = np.concatenate([silence, burst(frame_bits(fec.append_fcs(payload), 8)), silence])
+        band_noise = np.convolve(noise(rng, len(signal)), taps, mode="same").astype(np.complex64)
+        amplitude = np.sqrt(np.mean(np.abs(band_noise) ** 2) * 10 ** (16 / 10))
+        tb = baseband_receiver(amplitude * signal + band_noise)
+        tb.run()
+
+        self.assertEqual([packet[4:] for packet in tb.packets()], [fec.append_fcs(payload)])
 
 
 if __name__ == '__main__':
