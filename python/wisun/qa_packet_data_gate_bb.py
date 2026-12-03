@@ -181,6 +181,48 @@ class qa_packet_data_gate_bb(gr_unittest.TestCase):
         self.assertEqual(len(dst.data()), repetitions * packet_bits)
         self.assertEqual(offsets, [i * packet_bits for i in range(repetitions)])
 
+    def test_006_next_packet_cuts_the_current_one_short(self):
+        """Test that a packet starting inside the current one ends it, padded with zeros.
+
+        A length field corrupted upwards must not swallow the packet that follows.
+        """
+        first = [1] * 16    # announced as 4 octets, only 2 of which arrive
+        second = [1, 0] * 8
+        src = blocks.vector_source_b([0] * 5 + first + second + [0] * 5,
+                                     tags=(make_tag("wisun-packet", 4, 5),
+                                           make_tag("wisun-packet", 2, 21)))
+        blk = packet_data_gate_bb("wisun-packet")
+        dst = blocks.vector_sink_b()
+        self.tb.connect(src, blk, dst)
+        self.tb.run()
+
+        self.assertEqual(list(dst.data()), first + [0] * 16 + second)
+        tags = [(pmt.symbol_to_string(tag.key), tag.offset, pmt.to_python(tag.value)) for tag in dst.tags()]
+        self.assertEqual(tags, [("wisun-packet", 0, 4), ("packet-truncated", 16, 16), ("wisun-packet", 32, 2)])
+
+    def test_007_low_rssi_cuts_the_packet_short(self):
+        """Test that the packet ends once the RSSI falls far below the packet's own.
+
+        The rest is filled at once, without waiting for input that may never come.
+        """
+        packet = [1] * 24   # announced as 8 octets; the stream ends after 3
+        src = blocks.vector_source_b([0] * 5 + packet,
+                                     tags=(make_tag("wisun-packet", 8, 5),
+                                           make_tag("rssi", -80.0, 6),
+                                           make_tag("rssi", -40.0, 10),
+                                           make_tag("rssi", -60.0, 15),     # within the threshold
+                                           make_tag("rssi", -70.0, 20)))    # 30 dB down
+        blk = packet_data_gate_bb("wisun-packet")
+        dst = blocks.vector_sink_b()
+        self.tb.connect(src, blk, dst)
+        self.tb.run()
+
+        self.assertEqual(list(dst.data()), [1] * 16 + [0] * 48)
+        truncated = [(tag.offset, pmt.to_python(tag.value)) for tag in dst.tags()
+                     if pmt.symbol_to_string(tag.key) == "packet-truncated"]
+        self.assertEqual(truncated, [(15, 15)])
+
+
 
 if __name__ == '__main__':
     gr_unittest.run(qa_packet_data_gate_bb)

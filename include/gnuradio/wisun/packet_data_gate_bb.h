@@ -21,6 +21,12 @@ namespace wisun {
  * This block removes any bits not belonging to a packet from the data stream.
  *
  * In addition, this block makes sure there is an RSSI tag on the packet ("packet-rssi").
+ *
+ * A packet is cut short where the next packet starts inside it, or where the RSSI drops
+ * far below the packet's own: the rest of the announced length is filled with zeros and
+ * a "packet-truncated" tag marks where. The packet keeps its length, so the frame check
+ * downstream rejects it, but neither a length field corrupted upwards nor a lost signal
+ * can hold back the packets that follow.
  */
 class WISUN_API packet_data_gate_bb : virtual public gr::block
 {
