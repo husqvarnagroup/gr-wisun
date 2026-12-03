@@ -28,6 +28,14 @@ RSSI_TAG_SYMBOLS = 20  # number of symbols to evaluate per RSSI-tag; should be <
 # symbols the estimate catches the squelch's rising edge and the same tests collapse.
 DC_CORRECTION_SYMBOLS = 20
 
+# Squelch threshold above the noise floor, in dB; the squelch closes 3 dB below it again.
+# Below the threshold a burst is not received at all, however clean its bits, so the
+# threshold sets the sensitivity: measured against gr-wisun-test-suite's noise sweeps, 14
+# dB moves the point where packets start to be lost some 4 to 6 dB lower than 20 dB did.
+# Much lower lets in more than bursts - at 6 dB, a clean coded recording already produces a
+# frame that fails its check sequence.
+SQUELCH_THRESHOLD_DB = 14
+
 # Time constant of the squelch's power estimate, in symbols. It is set in symbols rather
 # than samples because it decides how quickly the squelch closes after a burst: a frame and
 # the acknowledgement that follows it are from different devices, whose carrier offsets
@@ -78,9 +86,9 @@ class baseband_channel_receiver(gr.hier_block2):
         ##################################################
         squelch_alpha = 1 / (SQUELCH_TIME_CONSTANT_SYMBOLS * self._samples_per_symbol)
         if gated_power_squelch:
-            self.power_squelch_block = wisun.gated_power_squelch_relative_cc(20, squelch_alpha, 1000)
+            self.power_squelch_block = wisun.gated_power_squelch_relative_cc(SQUELCH_THRESHOLD_DB, squelch_alpha, 1000)
         else:
-            self.power_squelch_block = wisun.power_squelch_relative_cc(20, squelch_alpha)
+            self.power_squelch_block = wisun.power_squelch_relative_cc(SQUELCH_THRESHOLD_DB, squelch_alpha)
         self.rssi_tag_block = wisun.rssi_tag_cc(self._samples_per_symbol * RSSI_TAG_SYMBOLS)
         self.fm_demod_block = analog.quadrature_demod_cf(1)
         self.dc_correction_block = wisun.tag_based_dc_correction_ff('squelch_sob', 'squelch_eob',
