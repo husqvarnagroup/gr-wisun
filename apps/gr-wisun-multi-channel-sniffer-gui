@@ -15,6 +15,7 @@ from gnuradio import qtgui
 from gnuradio.fft import window
 from gnuradio.wisun.cli import (
     add_channel_mask_argument,
+    add_channels_argument,
     add_list_arguments,
     add_mode_arguments,
     add_oversampling_argument,
@@ -22,6 +23,7 @@ from gnuradio.wisun.cli import (
     build_configuration,
     ensure_fifo,
     handle_list_arguments,
+    parse_channels,
 )
 from gnuradio.wisun.iq_recorder_c import iq_recorder_c
 from gnuradio.wisun.multi_channel_sniffer import MultiChannelSniffer
@@ -159,11 +161,6 @@ class GuiMultiChannelSniffer(MultiChannelSniffer, Qt.QWidget):
         self._record_button.setText("Stop Recording" if record else "Start Recording")
 
 
-def parse_channels(text):
-    """Parse a comma-separated channel list; an empty one means every channel."""
-    return [] if len(text) == 0 else [int(channel) for channel in text.split(',')]
-
-
 def main():
     """Parse the command line and run the sniffer with its GUI."""
     parser = ArgumentParser(description="Multi channel Wi-SUN sniffer with GUI.",
@@ -172,8 +169,7 @@ def main():
     add_mode_arguments(parser)
     add_channel_mask_argument(parser)
     add_oversampling_argument(parser)
-    parser.add_argument('-c', '--channels', type=str, default="",
-                        help="Wi-SUN channels to receive; empty: all channels")
+    add_channels_argument(parser)
     add_list_arguments(parser)
     parser.add_argument('-R', '--update-rate', type=float, default=0.01,
                         help="FFT & waterfall update rate [s]")

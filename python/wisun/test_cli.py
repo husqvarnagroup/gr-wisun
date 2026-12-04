@@ -63,3 +63,22 @@ def test_build_configuration_rejects_ofdm(capsys):
         cli.build_configuration("EU", 33, 0x54)
     assert exit_info.value.code == 1
     assert "OFDM modes are not (yet) supported" in capsys.readouterr().err
+
+
+def test_parse_channels():
+    """Comma-separated channels; empty means all."""
+    assert cli.parse_channels("") == []
+    assert cli.parse_channels("3,4,12") == [3, 4, 12]
+
+
+def test_parse_modes_needs_a_mode():
+    """The multi-mode options without a mode are refused."""
+    from argparse import Namespace
+    with pytest.raises(SystemExit):
+        cli.parse_modes(Namespace(mode=[], regulatory_domain="EU", mask_channels_only=False))
+
+
+def test_parse_mode_rejects_malformed():
+    """A mode is a triple of integers."""
+    with pytest.raises(SystemExit):
+        cli.parse_mode("33,0", 0, "EU", False)

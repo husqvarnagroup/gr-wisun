@@ -11,6 +11,7 @@ from collections import OrderedDict
 
 from gnuradio import blocks, gr, pdu, wisun
 from gnuradio.wisun.cli import (
+    add_channel_argument,
     add_channel_mask_argument,
     add_list_arguments,
     add_mode_arguments,
@@ -106,7 +107,7 @@ def main():
     add_receiver_arguments(parser)
     add_mode_arguments(parser)
     add_channel_mask_argument(parser)
-    parser.add_argument('-c', '--channel', type=int, default=0, help="Wi-SUN channel to receive")
+    add_channel_argument(parser)
     add_list_arguments(parser)
     args = parser.parse_args()
 
