@@ -276,6 +276,16 @@ The application has the same usage as `gr-wisun-multi-channel-sniffer`
 command line parameter, `--update-rate`, allows controlling the FFT &
 waterfall update rate.
 
+The GUI can record the SDR samples:
+
+- **File:** raw complex64 (`.cfile`, as in `gr-wisun-test-suite`); the
+  default name in the current directory includes time, sample rate,
+  frequency and Wi-SUN mode
+- **Start/stop:** button next to the file name
+- **`--record-buffer-s`:** keep this many seconds (at most 5) in RAM, so
+  that a recording starts that far in the past; off by default. RAM use
+  is 8 bytes per sample, e.g. 320 MB for 5 s at 8 MS/s
+
 The following screenshot shows a train of PAN advertisements in the
 waterfall plot:
 <img src="docs/screenshots/sniffer_gui.png" alt="Sniffer GUI" width="800"/>
