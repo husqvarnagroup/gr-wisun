@@ -9,7 +9,7 @@ category: '[Wi-SUN]'
 templates:
   imports: from gnuradio import wisun
   # yamllint disable rule:line-length
-  make: wisun.single_channel_receiver(${sample_rate}, ${frequency_offset}, ${channel_spacing}, ${decimation}, ${samples_per_symbol}, fec=${fec}, gated_power_squelch=${gated_power_squelch})
+  make: wisun.single_channel_receiver(${sample_rate}, ${frequency_offset}, ${channel_spacing}, ${decimation}, ${samples_per_symbol}, fec=${fec}, gated_power_squelch=${gated_power_squelch}, channel_frequency=${channel_frequency})
   # yamllint enable rule:line-length
 
 parameters:
@@ -35,6 +35,10 @@ parameters:
 - id: gated_power_squelch
   label: Gated Power Squelch
   dtype: bool
+- id: channel_frequency
+  label: Channel Frequency [Hz]
+  dtype: raw
+  default: None
 
 inputs:
 - domain: stream
