@@ -8,6 +8,7 @@
 import signal
 import sys
 from argparse import ArgumentDefaultsHelpFormatter, ArgumentParser
+from datetime import datetime
 
 import sip
 from gnuradio import qtgui
@@ -22,10 +23,13 @@ from gnuradio.wisun.cli import (
     ensure_fifo,
     handle_list_arguments,
 )
+from gnuradio.wisun.iq_recorder_c import iq_recorder_c
 from gnuradio.wisun.multi_channel_sniffer import MultiChannelSniffer
 from PyQt5 import Qt, QtCore
 
 FFT_SIZE = 4096
+# RAM: 8 bytes per sample, e.g. 320 MB at 8 MS/s
+MAX_RECORD_BUFFER_S = 5
 
 
 class GuiMultiChannelSniffer(MultiChannelSniffer, Qt.QWidget):
@@ -34,7 +38,8 @@ class GuiMultiChannelSniffer(MultiChannelSniffer, Qt.QWidget):
     The signal processing is exactly MultiChannelSniffer's; everything here is the GUI.
     """
 
-    def __init__(self, device_string, gain, dest_file, wisun_config, update_rate, oversampling):
+    def __init__(self, device_string, gain, dest_file, wisun_config, update_rate, oversampling,
+                 record_buffer_s=0):
         """Build the flow graph and the GUI for the given configuration."""
         MultiChannelSniffer.__init__(self, device_string, gain, dest_file, wisun_config,
                                      oversampling=oversampling,
@@ -72,6 +77,20 @@ class GuiMultiChannelSniffer(MultiChannelSniffer, Qt.QWidget):
         gain_slider = qtgui.RangeWidget(gain_range, self.set_gain, "Source Gain", "counter_slider", float,
                                         QtCore.Qt.Horizontal)
         self._layout_main_area.addWidget(gain_slider)
+
+        self._wisun_config = wisun_config
+        self._recording_name = self.default_recording_name()
+        self._recording_file = Qt.QLineEdit(self._recording_name)
+        self._record_button = Qt.QPushButton("Start Recording")
+        self._record_button.setCheckable(True)
+        self._record_button.toggled.connect(self.toggle_recording)
+        recording_layout = Qt.QHBoxLayout()
+        recording_layout.addWidget(Qt.QLabel("Recording File"))
+        recording_layout.addWidget(self._recording_file)
+        recording_layout.addWidget(self._record_button)
+        self._layout_main_area.addLayout(recording_layout)
+        self.recorder = iq_recorder_c(int(record_buffer_s * self.sample_rate))
+        self.connect((self.osmosdr_source, 0), (self.recorder, 0))
 
         spectrum_sink = qtgui.freq_sink_c(
             FFT_SIZE,
@@ -115,6 +134,30 @@ class GuiMultiChannelSniffer(MultiChannelSniffer, Qt.QWidget):
         """Set the receiver gain, called by the GUI slider."""
         self.osmosdr_source.set_gain(gain, 0)
 
+    def default_recording_name(self):
+        """Return a file name in the current directory describing time, receiver and Wi-SUN mode."""
+        config = self._wisun_config
+        return (f"wisun_{datetime.now():%Y%m%d_%H%M%S}_{self.sample_rate / 1e6:g}Msps_"
+                f"{self.center_frequency / 1e6:g}MHz_{config.regulatory_domain}_"
+                f"channel_plan_{config.channel_plan_id}_phy_type_{config.phy_type()}_"
+                f"phy_mode_{config.phy_mode()}.cfile")
+
+    def toggle_recording(self, record):
+        """Start or stop recording the source samples, called by the record button."""
+        path = self._recording_file.text()
+        if record:
+            self.recorder.start_recording(path)
+            print(f"Recording to '{path}'")
+        else:
+            self.recorder.stop_recording()
+            print(f"Recording to '{path}' stopped")
+            # a fresh time stamp, so that the next recording does not overwrite this one
+            if path == self._recording_name:
+                self._recording_name = self.default_recording_name()
+                self._recording_file.setText(self._recording_name)
+        self._recording_file.setReadOnly(record)
+        self._record_button.setText("Stop Recording" if record else "Start Recording")
+
 
 def parse_channels(text):
     """Parse a comma-separated channel list; an empty one means every channel."""
@@ -134,7 +177,12 @@ def main():
     add_list_arguments(parser)
     parser.add_argument('-R', '--update-rate', type=float, default=0.01,
                         help="FFT & waterfall update rate [s]")
+    parser.add_argument('--record-buffer-s', type=float, default=0,
+                        help="Seconds of samples kept in RAM so that a recording starts that far in the "
+                             f"past; 0: off, at most {MAX_RECORD_BUFFER_S}")
     args = parser.parse_args()
+    if not 0 <= args.record_buffer_s <= MAX_RECORD_BUFFER_S:
+        parser.error(f"--record-buffer-s must be between 0 and {MAX_RECORD_BUFFER_S}")
 
     handle_list_arguments(args)
     ensure_fifo(args.dest_file)
@@ -147,7 +195,7 @@ def main():
 
     qapp = Qt.QApplication(sys.argv)
     sniffer = GuiMultiChannelSniffer(args.device, args.gain, args.dest_file, config, args.update_rate,
-                                     args.oversampling)
+                                     args.oversampling, args.record_buffer_s)
 
     # not cli.run_until_interrupted: this one has to leave the Qt event loop rather than
     # exit, so that closeEvent runs and the window geometry is saved
