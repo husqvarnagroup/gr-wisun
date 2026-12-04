@@ -17,10 +17,12 @@ using output_type = float;
 tag_based_dc_correction_ff::sptr
 tag_based_dc_correction_ff::make(const std::string signal_start_tag,
                                  const std::string signal_end_tag,
-                                 const int estimation_length)
+                                 const int estimation_length,
+                                 const double ppm_scale,
+                                 const double ppm_correction)
 {
     return gnuradio::make_block_sptr<tag_based_dc_correction_ff_impl>(
-        signal_start_tag, signal_end_tag, estimation_length);
+        signal_start_tag, signal_end_tag, estimation_length, ppm_scale, ppm_correction);
 }
 
 
@@ -30,7 +32,9 @@ tag_based_dc_correction_ff::make(const std::string signal_start_tag,
 tag_based_dc_correction_ff_impl::tag_based_dc_correction_ff_impl(
     const std::string signal_start_tag,
     const std::string signal_end_tag,
-    const int estimation_length)
+    const int estimation_length,
+    const double ppm_scale,
+    const double ppm_correction)
     : gr::sync_block("tag_based_dc_correction_ff",
                      gr::io_signature::make(1, 1, sizeof(input_type)),
                      gr::io_signature::make(1, 1, sizeof(output_type))),
@@ -40,7 +44,9 @@ tag_based_dc_correction_ff_impl::tag_based_dc_correction_ff_impl(
       d_signal_end_tag(signal_end_tag),
       d_estimation_length(estimation_length),
       d_estimation_sample_count(0),
-      d_signal_start_offset(0)
+      d_signal_start_offset(0),
+      d_ppm_scale(ppm_scale),
+      d_ppm_correction(ppm_correction)
 {
 }
 
@@ -160,6 +166,17 @@ int tag_based_dc_correction_ff_impl::work(int noutput_items,
                         this->nitems_written(0) + i + 1,
                         pmt::string_to_symbol("dc_correction_correction_start"),
                         pmt::from_float(d_offset));
+                    /*
+                     * The DC offset of the demodulated burst is its carrier frequency
+                     * offset; the preamble, alternating, contributes nothing to it.
+                     */
+                    if (d_ppm_scale != 0) {
+                        gr::block::add_item_tag(
+                            0,
+                            this->nitems_written(0) + i + 1,
+                            pmt::string_to_symbol("frequency-offset-ppm"),
+                            pmt::from_double(d_offset * d_ppm_scale + d_ppm_correction));
+                    }
                     return i + 1;
                 }
             }

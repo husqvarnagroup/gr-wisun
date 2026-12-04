@@ -51,6 +51,13 @@ public:
      * start correction early enough to still have a sufficient number of corrected
      * preamble bits for sync word correlation. As a rule of thumb, use 1/4 of the
      * preamble.
+     * \param ppm_scale Carrier frequency offset [ppm] per unit of estimated DC offset.
+     * The input is expected to come from a quadrature demodulator with a gain of 1, i.e.
+     * in rad/sample, so this is the sample rate / (2 pi carrier frequency) * 1e6. If not
+     * 0, a tag "frequency-offset-ppm" with the carrier frequency offset of each burst is
+     * added where its estimation completes.
+     * \param ppm_correction Added to that frequency offset [ppm], e.g. the frequency
+     * offset of the receiver itself, from a calibration.
      *
      * To avoid accidental use of raw pointers, wisun::tag_based_dc_correction_ff's
      * constructor is in a private implementation
@@ -59,7 +66,16 @@ public:
      */
     static sptr make(const std::string signal_start_tag,
                      const std::string signal_end_tag,
-                     const int estimation_length);
+                     const int estimation_length,
+                     const double ppm_scale = 0,
+                     const double ppm_correction = 0);
+
+    /*!
+     * \brief Set the correction [ppm] added to the frequency offset of each burst.
+     *
+     * Takes effect from the next burst on.
+     */
+    virtual void set_ppm_correction(double ppm_correction) = 0;
 };
 
 } // namespace wisun

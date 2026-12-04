@@ -123,6 +123,37 @@ class qa_tag_based_dc_correction_ff(gr_unittest.TestCase):
         # and the samples of the second burst must be corrected with its own offset
         self.assertFloatTuplesAlmostEqual(dst.data()[34:], 3 * [-1, 1])
 
+    def run_two_bursts(self, blk):
+        """Run two bursts with DC offsets of 8 and -0.5 through the block; return the output tags."""
+        src_data = tuple(10 * [100] + 5 * [7, 9] + 10 * [-100] + 5 * [-1.5, 0.5] + [0])
+        src = blocks.vector_source_f(src_data,
+                                     tags=(make_tag("sob", 0, 10), make_tag("eob", 0, 20),
+                                           make_tag("sob", 0, 30), make_tag("eob", 0, 40)))
+        dst = blocks.vector_sink_f()
+        self.tb.connect(src, blk, dst)
+        self.tb.run()
+        return dst.tags()
+
+    def test_003_frequency_offset_in_ppm(self):
+        """With a scale, each burst gets its frequency offset in ppm: offset * scale + correction."""
+        tags = self.run_two_bursts(tag_based_dc_correction_ff("sob", "eob", 4, 2.0, 0.5))
+        ppm_tags = [t for t in tags if str(t.key) == "frequency-offset-ppm"]
+        self.assertEqual([t.offset for t in ppm_tags], [14, 34])
+        self.assertFloatTuplesAlmostEqual([pmt.to_double(t.value) for t in ppm_tags], [16.5, -0.5])
+
+    def test_004_no_frequency_offset_without_scale(self):
+        """Without a scale, as by default, no frequency offset tag is added."""
+        tags = self.run_two_bursts(tag_based_dc_correction_ff("sob", "eob", 4))
+        self.assertFalse([t for t in tags if str(t.key) == "frequency-offset-ppm"])
+
+    def test_005_set_ppm_correction(self):
+        """A correction set later applies to the bursts estimated after it."""
+        blk = tag_based_dc_correction_ff("sob", "eob", 4, 2.0)
+        blk.set_ppm_correction(-3)
+        tags = self.run_two_bursts(blk)
+        ppm_tags = [t for t in tags if str(t.key) == "frequency-offset-ppm"]
+        self.assertFloatTuplesAlmostEqual([pmt.to_double(t.value) for t in ppm_tags], [13, -4])
+
 
 if __name__ == '__main__':
     gr_unittest.run(qa_tag_based_dc_correction_ff)

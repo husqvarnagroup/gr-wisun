@@ -15,7 +15,7 @@
 /* BINDTOOL_GEN_AUTOMATIC(0)                                                       */
 /* BINDTOOL_USE_PYGCCXML(0)                                                        */
 /* BINDTOOL_HEADER_FILE(tag_based_dc_correction_ff.h) */
-/* BINDTOOL_HEADER_FILE_HASH(a5440e9a3faf777c6223c9dd71a7a779)                     */
+/* BINDTOOL_HEADER_FILE_HASH(c6c7b439c374787f713ffd9ea3430361)                     */
 /***********************************************************************************/
 
 #include <pybind11/complex.h>
@@ -45,7 +45,15 @@ void bind_tag_based_dc_correction_ff(py::module& m)
              py::arg("signal_start_tag"),
              py::arg("signal_end_tag"),
              py::arg("estimation_length"),
+             py::arg("ppm_scale") = 0,
+             py::arg("ppm_correction") = 0,
              D(tag_based_dc_correction_ff, make))
+
+
+        .def("set_ppm_correction",
+             &tag_based_dc_correction_ff::set_ppm_correction,
+             py::arg("ppm_correction"),
+             D(tag_based_dc_correction_ff, set_ppm_correction))
 
 
         ;

@@ -9,6 +9,7 @@
 #define INCLUDED_WISUN_TAG_BASED_DC_CORRECTION_FF_IMPL_H
 
 #include <gnuradio/wisun/tag_based_dc_correction_ff.h>
+#include <atomic>
 
 namespace gr {
 namespace wisun {
@@ -30,6 +31,9 @@ private:
     /* absolute offset of the start tag the current estimation belongs to, so that the
      * tag which started it is not mistaken for the start of a further burst */
     uint64_t d_signal_start_offset;
+    const double d_ppm_scale;
+    // set once the calibration has been looked up, possibly while work() runs
+    std::atomic<double> d_ppm_correction;
 
     /*! \brief Begin estimating the offset of a new burst starting at \p start_offset. */
     void start_estimation(uint64_t start_offset);
@@ -37,8 +41,15 @@ private:
 public:
     tag_based_dc_correction_ff_impl(const std::string signal_start_tag,
                                     const std::string signal_end_tag,
-                                    const int estimation_length);
+                                    const int estimation_length,
+                                    const double ppm_scale,
+                                    const double ppm_correction);
     ~tag_based_dc_correction_ff_impl();
+
+    void set_ppm_correction(double ppm_correction) override
+    {
+        d_ppm_correction = ppm_correction;
+    }
 
     // Where all the action really happens
     int work(int noutput_items,
