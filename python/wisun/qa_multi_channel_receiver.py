@@ -79,6 +79,18 @@ class qa_multi_channel_receiver(gr_unittest.TestCase):
                                                 CHANNEL_SPACING, SYMBOL_RATE, [0, 1], pcapng=False)
         self.assertIsNone(receiver.pcapng_header)
 
+    def test_006_rssi_offsets_reach_every_channel_receiver(self):
+        """Every active channel has a receiver whose RSSI offset can be set by Wi-SUN channel."""
+        receiver = wisun.multi_channel_receiver(SAMPLE_RATE, CHANNEL_0 + 2 * CHANNEL_SPACING, CHANNEL_0,
+                                                CHANNEL_SPACING, SYMBOL_RATE, [0, 1, 3],
+                                                rssi_offsets={0: -10.0, 1: -11.0})
+        self.assertEqual(set(receiver.channel_receivers), {0, 1, 3})
+        offsets = {}
+        for channel, channel_receiver in receiver.channel_receivers.items():
+            channel_receiver.set_rssi_offset = lambda offset, channel=channel: offsets.__setitem__(channel, offset)
+        receiver.set_rssi_offsets({0: -20.0, 3: -23.0})
+        self.assertEqual(offsets, {0: -20.0, 1: 0, 3: -23.0})
+
 
 if __name__ == '__main__':
     gr_unittest.run(qa_multi_channel_receiver)

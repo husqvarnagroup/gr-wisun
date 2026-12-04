@@ -68,11 +68,14 @@ class baseband_channel_receiver(gr.hier_block2):
     """Block to receive Wi-SUN packets on a single baseband channel (i.e. already filtered and centered to 0 Hz)."""
 
     def __init__(self, samples_per_symbol, sfd=None, fec=False, gated_power_squelch=False, metadata=None,
-                 outside_channel_mask=False):
+                 outside_channel_mask=False, rssi_offset=0):
         """Initialize block.
 
         Set `outside_channel_mask` for a channel the regulatory channel mask excludes, so that
         packets received on it are reported as a warning.
+
+        `rssi_offset` [dB] is added to the RSSI values, which are dBFS without it; see
+        `set_rssi_offset`.
 
         If `fec` is set, packets are expected to be FEC-coded (Wi-SUN PHY type 1). A coded mode changes
         nothing below the bits, so the receive chain up to and including the bit slicer is the same; what
@@ -99,7 +102,7 @@ class baseband_channel_receiver(gr.hier_block2):
             self.power_squelch_block = wisun.gated_power_squelch_relative_cc(SQUELCH_THRESHOLD_DB, squelch_alpha, 1000)
         else:
             self.power_squelch_block = wisun.power_squelch_relative_cc(SQUELCH_THRESHOLD_DB, squelch_alpha)
-        self.rssi_tag_block = wisun.rssi_tag_cc(self._samples_per_symbol * RSSI_TAG_SYMBOLS)
+        self.rssi_tag_block = wisun.rssi_tag_cc(self._samples_per_symbol * RSSI_TAG_SYMBOLS, rssi_offset)
         self.fm_demod_block = analog.quadrature_demod_cf(1)
         # Post-detection filter: a moving average over one symbol, i.e. integrate and dump
         # with the dump left to the symbol synchronizer. Measured against
@@ -189,3 +192,7 @@ class baseband_channel_receiver(gr.hier_block2):
             self.msg_connect((previous_block, 'pdus'), (block, 'pdus'))
             previous_block = block
         self.msg_connect((previous_block, 'pdus'), (self, 'pdus'))
+
+    def set_rssi_offset(self, offset):
+        """Set the offset [dB] added to the RSSI values, e.g. from an RSSI calibration."""
+        self.rssi_tag_block.set_offset(offset)
