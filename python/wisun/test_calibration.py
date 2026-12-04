@@ -243,18 +243,26 @@ def test_calibration_command():
          f"-m 33,0,3 -m 32,0,1 {placeholder}")
 
 
-def test_rssi_correction(monkeypatch, tmp_path, capsys):
+def test_look_up_correction(monkeypatch, tmp_path, capsys):
     """Offsets from a matching calibration that covers the channels; zero otherwise, with the command."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     make_calibration().save()
-    correction = cal.rssi_correction(LABEL, SETTINGS, 0, [865e6, 868e6], 10, "COMMAND")
-    assert "RSSI calibration:" in capsys.readouterr().out
+    correction = cal.look_up_correction(LABEL, SETTINGS, 0, [865e6, 868e6], 10, "COMMAND")
+    out = capsys.readouterr().out
+    assert "Calibration:" in out and "SDR frequency offset -0.40\u202fppm, corrected" in out
     assert correction.offsets({0: 865e6, 15: 868e6}, 10) == pytest.approx({0: 31, 15: 28})
+    assert correction.ppm_correction == pytest.approx(-0.4)
 
-    correction = cal.rssi_correction(LABEL, SETTINGS, 0, [869e6], 10, "COMMAND")
+    correction = cal.look_up_correction(LABEL, SETTINGS, 0, [869e6], 10, "COMMAND")
     err = capsys.readouterr().err
     assert "does not cover" in err and "COMMAND" in err
     assert correction.offsets({0: 869e6}, 10) == {0: 0.0}
+    assert correction.ppm_correction == 0
 
-    cal.rssi_correction("other", SETTINGS, 0, [865e6], 0, "COMMAND")
-    assert "no RSSI calibration for SDR 'other'" in capsys.readouterr().err
+    cal.look_up_correction("other", SETTINGS, 0, [865e6], 0, "COMMAND")
+    assert "no calibration for SDR 'other'" in capsys.readouterr().err
+
+    make_calibration(frequency_offset=None).save()
+    correction = cal.look_up_correction(LABEL, SETTINGS, 0, [865e6], 0, "COMMAND")
+    assert "frequency offsets are relative to the SDR" in capsys.readouterr().out
+    assert correction.ppm_correction == 0

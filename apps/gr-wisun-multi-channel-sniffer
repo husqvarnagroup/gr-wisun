@@ -15,11 +15,11 @@ from gnuradio.wisun.cli import (
     add_oversampling_argument,
     add_receiver_arguments,
     build_configuration,
+    calibration_correction,
     ensure_fifo,
     handle_list_arguments,
     open_output,
     parse_channels,
-    rssi_calibration,
     run_until_interrupted,
 )
 from gnuradio.wisun.multi_channel_sniffer import MultiChannelSniffer
@@ -48,9 +48,10 @@ def main():
                                  mask_channels_only=args.mask_channels_only)
 
     sdr_label = device_identity(args.device)
-    sniffer = MultiChannelSniffer(args.device, args.gain, config, oversampling=args.oversampling)
-    sniffer.set_rssi_correction(rssi_calibration(sdr_label, sniffer.settings, sniffer.osmosdr_source,
-                                                 sniffer.channel_frequencies.values(), args, "multi-channel"))
+    sniffer = MultiChannelSniffer(args.device, args.gain, config, oversampling=args.oversampling,
+                                  max_frequency_offset_ppm=args.max_frequency_offset)
+    sniffer.set_calibration(calibration_correction(sdr_label, sniffer.settings, sniffer.osmosdr_source,
+                                                   sniffer.channel_frequencies.values(), args, "multi-channel"))
     open_output(sniffer.file_sink, args.dest_file)
     run_until_interrupted(sniffer)
 

@@ -18,10 +18,10 @@ from gnuradio.wisun.cli import (
     add_mode_arguments,
     add_receiver_arguments,
     build_configuration,
+    calibration_correction,
     ensure_fifo,
     handle_list_arguments,
     open_output,
-    rssi_calibration,
     run_until_interrupted,
 )
 from gnuradio.wisun.parameters import (
@@ -40,7 +40,7 @@ from gnuradio.wisun.util import tabular_pretty_print
 class GrWisunSingleChannelSniffer(gr.top_block):
     """Single channel sniffer main class."""
 
-    def __init__(self, device_string, gain, wisun_config):
+    def __init__(self, device_string, gain, wisun_config, max_frequency_offset_ppm=0):
         """Build the flow graph for the given configuration."""
         gr.top_block.__init__(self)
         radio_config = wisun_config.radio_configuration()
@@ -98,7 +98,9 @@ class GrWisunSingleChannelSniffer(gr.top_block):
             samples_per_symbol=samples_per_symbol,
             fec=wisun_config.uses_fec(),
             gated_power_squelch=False,
-            metadata=metadata)
+            metadata=metadata,
+            channel_frequency=channel_frequency)
+        single_channel_receiver.set_max_frequency_offset_ppm(max_frequency_offset_ppm)
         add_pcap_hdr = wisun.pdu_add_pcapng_header(True, True, True)
         pdu_to_tagged_stream = pdu.pdu_to_tagged_stream(gr.types.byte_t, 'packet_len')
         # opened on the output file by cli.open_output, once the startup messages are out:
@@ -114,10 +116,11 @@ class GrWisunSingleChannelSniffer(gr.top_block):
         self.msg_connect((add_pcap_hdr, 'pdus'), (pdu_to_tagged_stream, 'pdus'))
         self.connect((pdu_to_tagged_stream, 0), (file_sink, 0))
 
-    def set_rssi_correction(self, correction):
-        """Apply the RSSI offset of a calibration.RssiCorrection for the gain currently set."""
+    def set_calibration(self, correction):
+        """Apply a calibration.Correction: RSSI offset for the gain currently set, frequency offset."""
         offsets = correction.offsets(self.channel_frequencies, self.osmosdr_source.get_gain(0))
         self.single_channel_receiver.set_rssi_offset(offsets[self.channel])
+        self.single_channel_receiver.set_ppm_correction(correction.ppm_correction)
 
 
 def main():
@@ -141,9 +144,9 @@ def main():
                                  mask_channels_only=args.mask_channels_only)
 
     sdr_label = device_identity(args.device)
-    sniffer = GrWisunSingleChannelSniffer(args.device, args.gain, config)
-    sniffer.set_rssi_correction(rssi_calibration(sdr_label, sniffer.settings, sniffer.osmosdr_source,
-                                                 sniffer.channel_frequencies.values(), args, "single-channel"))
+    sniffer = GrWisunSingleChannelSniffer(args.device, args.gain, config, args.max_frequency_offset)
+    sniffer.set_calibration(calibration_correction(sdr_label, sniffer.settings, sniffer.osmosdr_source,
+                                                   sniffer.channel_frequencies.values(), args, "single-channel"))
     open_output(sniffer.file_sink, args.dest_file)
     run_until_interrupted(sniffer)
 

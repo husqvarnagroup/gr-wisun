@@ -16,11 +16,11 @@ from gnuradio.wisun.cli import (
     add_multi_mode_arguments,
     add_oversampling_argument,
     add_receiver_arguments,
+    calibration_correction,
     ensure_fifo,
     handle_list_arguments,
     open_output,
     parse_modes,
-    rssi_calibration,
     run_until_interrupted,
 )
 from gnuradio.wisun.parameters import (
@@ -35,7 +35,7 @@ class GrWisunMultiModeMultiChannelSniffer(gr.top_block):
     """Multi-mode multi-channel sniffer main class."""
 
     def __init__(self, device_string, gain, sample_rate, center_frequency, wisun_configs,
-                 oversampling):
+                 oversampling, max_frequency_offset_ppm=0):
         """Build one multi-channel receiver per Wi-SUN mode."""
         gr.top_block.__init__(self)
 
@@ -83,6 +83,7 @@ class GrWisunMultiModeMultiChannelSniffer(gr.top_block):
                                                                   wisun_config.channels_outside_mask(),
                                                                   oversampling=oversampling,
                                                                   pcapng=False)
+            multi_channel_receiver.set_max_frequency_offset_ppm(max_frequency_offset_ppm)
             receivers.append(multi_channel_receiver)
             self.receivers.append((multi_channel_receiver, {channel: radio_config.channel_frequency(channel)
                                                             for channel in radio_config.channels}))
@@ -100,11 +101,12 @@ class GrWisunMultiModeMultiChannelSniffer(gr.top_block):
         """Return the frequencies of all channels received, in all modes."""
         return {frequency for _, frequencies in self.receivers for frequency in frequencies.values()}
 
-    def set_rssi_correction(self, correction):
-        """Apply the RSSI offsets of a calibration.RssiCorrection for the gain currently set."""
+    def set_calibration(self, correction):
+        """Apply a calibration.Correction: RSSI offsets for the gain currently set, frequency offset."""
         gain = self.osmosdr_source.get_gain(0)
         for receiver, frequencies in self.receivers:
             receiver.set_rssi_offsets(correction.offsets(frequencies, gain))
+            receiver.set_ppm_correction(correction.ppm_correction)
 
 
 def write_flow_graph(sniffer, path):
@@ -148,9 +150,10 @@ def main():
                                                  args.sample_rate,
                                                  args.frequency,
                                                  configs,
-                                                 args.oversampling)
-    sniffer.set_rssi_correction(rssi_calibration(sdr_label, sniffer.settings, sniffer.osmosdr_source,
-                                                 sniffer.channel_frequencies(), args, "multi-mode"))
+                                                 args.oversampling,
+                                                 args.max_frequency_offset)
+    sniffer.set_calibration(calibration_correction(sdr_label, sniffer.settings, sniffer.osmosdr_source,
+                                                   sniffer.channel_frequencies(), args, "multi-mode"))
     open_output(sniffer.file_sink, args.dest_file)
 
     # the flow graph can only be dumped once it is running, so it happens from the callback

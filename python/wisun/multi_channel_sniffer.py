@@ -33,7 +33,7 @@ class MultiChannelSniffer(gr.top_block):
     """
 
     def __init__(self, device_string, gain, wisun_config,
-                 oversampling=DEFAULT_OVERSAMPLING, **top_block_kwargs):
+                 oversampling=DEFAULT_OVERSAMPLING, max_frequency_offset_ppm=0, **top_block_kwargs):
         """Build the flow graph for the given configuration."""
         gr.top_block.__init__(self, **top_block_kwargs)
         radio_config = wisun_config.radio_configuration()
@@ -82,7 +82,7 @@ class MultiChannelSniffer(gr.top_block):
         # by Wi-SUN channel, for the RSSI calibration
         self.channel_frequencies = {channel: radio_config.channel_frequency(channel)
                                     for channel in radio_config.channels}
-        self.rssi_correction = None
+        self.correction = None
         self.multi_channel_receiver = multi_channel_receiver = wisun.multi_channel_receiver(
             sample_rate,
             center_frequency,
@@ -94,6 +94,7 @@ class MultiChannelSniffer(gr.top_block):
             metadata=metadata,
             channels_outside_mask=outside_mask,
             oversampling=oversampling)
+        multi_channel_receiver.set_max_frequency_offset_ppm(max_frequency_offset_ppm)
 
         pdu_to_tagged_stream = pdu.pdu_to_tagged_stream(gr.types.byte_t, 'packet_len')
         # opened on the output file by cli.open_output, once the startup messages are out:
@@ -108,8 +109,9 @@ class MultiChannelSniffer(gr.top_block):
         self.msg_connect((multi_channel_receiver, 'pdus'), (pdu_to_tagged_stream, 'pdus'))
         self.connect((pdu_to_tagged_stream, 0), (file_sink, 0))
 
-    def set_rssi_correction(self, correction):
-        """Apply the RSSI offsets of a calibration.RssiCorrection for the gain currently set."""
-        self.rssi_correction = correction
+    def set_calibration(self, correction):
+        """Apply a calibration.Correction: RSSI offsets for the gain currently set, frequency offset."""
+        self.correction = correction
         gain = self.osmosdr_source.get_gain(0)
         self.multi_channel_receiver.set_rssi_offsets(correction.offsets(self.channel_frequencies, gain))
+        self.multi_channel_receiver.set_ppm_correction(correction.ppm_correction)
