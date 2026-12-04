@@ -19,10 +19,16 @@ tag_based_dc_correction_ff::make(const std::string signal_start_tag,
                                  const std::string signal_end_tag,
                                  const int estimation_length,
                                  const double ppm_scale,
-                                 const double ppm_correction)
+                                 const double ppm_correction,
+                                 const int ppm_estimation_length)
 {
     return gnuradio::make_block_sptr<tag_based_dc_correction_ff_impl>(
-        signal_start_tag, signal_end_tag, estimation_length, ppm_scale, ppm_correction);
+        signal_start_tag,
+        signal_end_tag,
+        estimation_length,
+        ppm_scale,
+        ppm_correction,
+        ppm_estimation_length);
 }
 
 
@@ -34,7 +40,8 @@ tag_based_dc_correction_ff_impl::tag_based_dc_correction_ff_impl(
     const std::string signal_end_tag,
     const int estimation_length,
     const double ppm_scale,
-    const double ppm_correction)
+    const double ppm_correction,
+    const int ppm_estimation_length)
     : gr::sync_block("tag_based_dc_correction_ff",
                      gr::io_signature::make(1, 1, sizeof(input_type)),
                      gr::io_signature::make(1, 1, sizeof(output_type))),
@@ -46,7 +53,11 @@ tag_based_dc_correction_ff_impl::tag_based_dc_correction_ff_impl(
       d_estimation_sample_count(0),
       d_signal_start_offset(0),
       d_ppm_scale(ppm_scale),
-      d_ppm_correction(ppm_correction)
+      d_ppm_correction(ppm_correction),
+      d_ppm_estimation_length(ppm_estimation_length),
+      d_ppm_refining(false),
+      d_ppm_sample_count(0),
+      d_ppm_residual(0)
 {
 }
 
@@ -61,6 +72,16 @@ void tag_based_dc_correction_ff_impl::start_estimation(uint64_t start_offset)
     d_estimation_sample_count = 0;
     d_state = state_estimating;
     d_signal_start_offset = start_offset;
+    d_ppm_refining = false;
+}
+
+void tag_based_dc_correction_ff_impl::add_frequency_offset_tag(uint64_t offset,
+                                                               double dc_offset)
+{
+    gr::block::add_item_tag(0,
+                            offset,
+                            pmt::string_to_symbol("frequency-offset-ppm"),
+                            pmt::from_double(dc_offset * d_ppm_scale + d_ppm_correction));
 }
 
 int tag_based_dc_correction_ff_impl::work(int noutput_items,
@@ -171,11 +192,14 @@ int tag_based_dc_correction_ff_impl::work(int noutput_items,
                      * offset; the preamble, alternating, contributes nothing to it.
                      */
                     if (d_ppm_scale != 0) {
-                        gr::block::add_item_tag(
-                            0,
-                            this->nitems_written(0) + i + 1,
-                            pmt::string_to_symbol("frequency-offset-ppm"),
-                            pmt::from_double(d_offset * d_ppm_scale + d_ppm_correction));
+                        if (d_ppm_estimation_length == 0) {
+                            add_frequency_offset_tag(this->nitems_written(0) + i + 1,
+                                                     d_offset);
+                        } else {
+                            d_ppm_refining = true;
+                            d_ppm_sample_count = 0;
+                            d_ppm_residual = 0;
+                        }
                     }
                     return i + 1;
                 }
@@ -184,6 +208,16 @@ int tag_based_dc_correction_ff_impl::work(int noutput_items,
             assert(d_state == state_correcting);
             for (int i = 0; i < usable_samples; i++) {
                 out[i] = in[i] - d_offset;
+                /* what is left of the offset after the correction refines it */
+                if (d_ppm_refining) {
+                    d_ppm_residual += out[i];
+                    if (++d_ppm_sample_count == d_ppm_estimation_length) {
+                        d_ppm_refining = false;
+                        add_frequency_offset_tag(this->nitems_written(0) + i + 1,
+                                                 d_offset + d_ppm_residual /
+                                                                d_ppm_estimation_length);
+                    }
+                }
             }
         }
 

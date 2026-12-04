@@ -9,7 +9,7 @@ category: '[Wi-SUN]'
 templates:
   imports: from gnuradio import wisun
   # yamllint disable rule:line-length
-  make: wisun.tag_based_dc_correction_ff(${signal_start_tag}, ${signal_end_tag}, ${estimation_length}, ${ppm_scale}, ${ppm_correction})
+  make: wisun.tag_based_dc_correction_ff(${signal_start_tag}, ${signal_end_tag}, ${estimation_length}, ${ppm_scale}, ${ppm_correction}, ${ppm_estimation_length})
   # yamllint enable rule:line-length
   callbacks:
   - set_ppm_correction(${ppm_correction})
@@ -33,6 +33,10 @@ parameters:
 - id: ppm_correction
   label: ppm_correction [ppm]
   dtype: real
+  default: '0'
+- id: ppm_estimation_length
+  label: ppm_estimation_length
+  dtype: int
   default: '0'
 
 inputs:

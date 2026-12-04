@@ -154,6 +154,28 @@ class qa_tag_based_dc_correction_ff(gr_unittest.TestCase):
         ppm_tags = [t for t in tags if str(t.key) == "frequency-offset-ppm"]
         self.assertFloatTuplesAlmostEqual([pmt.to_double(t.value) for t in ppm_tags], [13, -4])
 
+    def test_006_frequency_offset_refined_after_the_estimate(self):
+        """With a refinement window, the tag comes after it and covers what the correction left.
+
+        Each burst: 4 samples settling at a DC offset of 8, then 4 at 8.5. The DC offset
+        estimate is 8; the refinement finds the remaining 0.5. A burst that ends before the
+        refinement completes gets no tag.
+        """
+        src_data = tuple(10 * [100] + 2 * [7, 9] + 2 * [7.5, 9.5] + 2 * [7.5, 9.5] + 10 * [0] +
+                         2 * [7, 9] + [7.5, 9.5] + 15 * [0])
+        src = blocks.vector_source_f(src_data,
+                                     tags=(make_tag("sob", 0, 10), make_tag("eob", 0, 22),
+                                           make_tag("sob", 0, 32), make_tag("eob", 0, 38)))
+        blk = tag_based_dc_correction_ff("sob", "eob", 4, 2.0, 0.5, 4)
+        dst = blocks.vector_sink_f()
+        self.tb.connect(src, blk, dst)
+        self.tb.run()
+        ppm_tags = [t for t in dst.tags() if str(t.key) == "frequency-offset-ppm"]
+        self.assertEqual([t.offset for t in ppm_tags], [18])
+        self.assertAlmostEqual(pmt.to_double(ppm_tags[0].value), 8.5 * 2.0 + 0.5)
+        # the correction itself is still that of the DC offset estimate
+        self.assertFloatTuplesAlmostEqual(dst.data()[14:18], 2 * [-0.5, 1.5])
+
 
 if __name__ == '__main__':
     gr_unittest.run(qa_tag_based_dc_correction_ff)
