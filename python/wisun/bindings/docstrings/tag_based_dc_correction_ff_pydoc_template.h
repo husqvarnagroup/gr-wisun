@@ -24,3 +24,7 @@ static const char*
 
 
 static const char* __doc_gr_wisun_tag_based_dc_correction_ff_make = R"doc()doc";
+
+
+static const char* __doc_gr_wisun_tag_based_dc_correction_ff_set_ppm_correction =
+    R"doc()doc";
