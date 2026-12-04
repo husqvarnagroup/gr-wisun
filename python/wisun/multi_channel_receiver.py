@@ -12,6 +12,7 @@ from collections import OrderedDict
 from gnuradio import blocks, gr, wisun
 from gnuradio.fft import window
 from gnuradio.filter import firdes, pfb
+from gnuradio.wisun.baseband_channel_receiver import frequency_offset_scale
 from gnuradio.wisun.util import frequency_to_wisun_channel, pfb_channel_to_frequency, tabular_pretty_print
 
 # Oversampling of the channelizer's outputs, as a factor on the normal output rate of
@@ -53,6 +54,9 @@ class multi_channel_receiver(gr.hier_block2):
 
         `rssi_offsets` maps Wi-SUN channels to the offset [dB] added to their RSSI values;
         channels it does not list get none. See `set_rssi_offsets`.
+
+        Each packet gets the carrier frequency offset of its burst, in ppm; see
+        `set_ppm_correction` and `set_max_frequency_offset_ppm`.
 
         `oversampling` multiplies the samples per symbol the channel receivers work at; see
         DEFAULT_OVERSAMPLING for why it is not 1. The channelizer requires it to divide the
@@ -165,7 +169,8 @@ class multi_channel_receiver(gr.hier_block2):
                     gated_power_squelch=True,
                     metadata=metadata,
                     outside_channel_mask=wisun_channel in channels_outside_mask,
-                    rssi_offset=rssi_offsets.get(wisun_channel, 0))
+                    rssi_offset=rssi_offsets.get(wisun_channel, 0),
+                    ppm_scale=frequency_offset_scale(channel_spacing * oversampling, channel_frequency))
                 self.channel_receivers[wisun_channel] = baseband_channel_receiver
                 self.connect((pfb_channelizer, pfb_channel), (baseband_channel_receiver, 0))
                 self.msg_connect((baseband_channel_receiver, 'pdus'), (output, 'pdus'))
@@ -179,6 +184,16 @@ class multi_channel_receiver(gr.hier_block2):
         covered_channels = set(self.channel_receivers)
         assert channels == covered_channels, \
             f"the following active channels are not covered: {channels - covered_channels}"
+
+    def set_ppm_correction(self, ppm_correction):
+        """Set the correction [ppm] added to the frequency offsets, e.g. the receiver's own offset."""
+        for receiver in self.channel_receivers.values():
+            receiver.set_ppm_correction(ppm_correction)
+
+    def set_max_frequency_offset_ppm(self, max_frequency_offset_ppm):
+        """Report packets beyond this frequency offset [ppm] as a warning; 0: none."""
+        for receiver in self.channel_receivers.values():
+            receiver.set_max_frequency_offset_ppm(max_frequency_offset_ppm)
 
     def set_rssi_offsets(self, rssi_offsets):
         """Set the offsets [dB] added to the RSSI values, as a dict by Wi-SUN channel."""

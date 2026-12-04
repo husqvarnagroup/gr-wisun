@@ -10,6 +10,7 @@
 from gnuradio import analog, blocks, filter, gr, wisun
 from gnuradio.fft import window
 from gnuradio.filter import firdes
+from gnuradio.wisun.baseband_channel_receiver import frequency_offset_scale
 
 # Filtering is done on complex baseband, where the channel straddles 0 Hz, so the
 # cutoff is half the channel spacing less a margin: 0.45 puts the passband edge just
@@ -44,10 +45,13 @@ class single_channel_receiver(gr.hier_block2):
     """Block to receive Wi-SUN packets on a single channel."""
 
     def __init__(self, sample_rate, frequency_offset, channel_spacing, decimation, samples_per_symbol,
-                 fec=False, gated_power_squelch=False, metadata=None, rssi_offset=0):
+                 fec=False, gated_power_squelch=False, metadata=None, rssi_offset=0, channel_frequency=None):
         """Initialize block.
 
         `rssi_offset` [dB] is added to the RSSI values; see `set_rssi_offset`.
+
+        With the `channel_frequency` [Hz], each packet gets the carrier frequency offset of its
+        burst, in ppm; see `set_ppm_correction` and `set_max_frequency_offset_ppm`.
         """
         gr.hier_block2.__init__(self,
                                 "single_channel_receiver",
@@ -76,7 +80,9 @@ class single_channel_receiver(gr.hier_block2):
             fec=fec,
             gated_power_squelch=gated_power_squelch,
             metadata=metadata,
-            rssi_offset=rssi_offset)
+            rssi_offset=rssi_offset,
+            ppm_scale=0 if channel_frequency is None else frequency_offset_scale(sample_rate / decimation,
+                                                                                 channel_frequency))
 
         ##################################################
         # Connections
@@ -95,3 +101,11 @@ class single_channel_receiver(gr.hier_block2):
     def set_rssi_offset(self, offset):
         """Set the offset [dB] added to the RSSI values, e.g. from an RSSI calibration."""
         self.baseband_channel_receiver.set_rssi_offset(offset)
+
+    def set_ppm_correction(self, ppm_correction):
+        """Set the correction [ppm] added to the frequency offsets, e.g. the receiver's own offset."""
+        self.baseband_channel_receiver.set_ppm_correction(ppm_correction)
+
+    def set_max_frequency_offset_ppm(self, max_frequency_offset_ppm):
+        """Report packets beyond this frequency offset [ppm] as a warning; 0: none."""
+        self.baseband_channel_receiver.set_max_frequency_offset_ppm(max_frequency_offset_ppm)

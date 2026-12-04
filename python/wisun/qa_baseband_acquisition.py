@@ -31,6 +31,7 @@ except ImportError:
     sys.path.append(os.path.join(dirname, "bindings"))
     from gnuradio import wisun
 from gnuradio.wisun import fec
+from gnuradio.wisun.baseband_channel_receiver import frequency_offset_scale
 from gnuradio.wisun.parameters import SUN_FSK_SFD_UNCODED
 
 # the lowest samples per symbol the receiver is used at, and the hardest to acquire in
@@ -73,11 +74,12 @@ def modulate(bits, carrier_offset=CARRIER_OFFSET, seed=1):
 class baseband_receiver(gr.top_block):
     """The whole baseband receive chain, fed from a vector of samples."""
 
-    def __init__(self, samples, rssi_offset=0):
+    def __init__(self, samples, rssi_offset=0, ppm_scale=0):
         """Build the flow graph."""
         gr.top_block.__init__(self, "baseband_receiver")
         self.source = blocks.vector_source_c(samples.tolist())
-        self.receiver = wisun.baseband_channel_receiver(SAMPLES_PER_SYMBOL, rssi_offset=rssi_offset)
+        self.receiver = wisun.baseband_channel_receiver(SAMPLES_PER_SYMBOL, rssi_offset=rssi_offset,
+                                                        ppm_scale=ppm_scale)
         self.sink = blocks.message_debug()
 
         self.connect(self.source, self.receiver)
@@ -222,6 +224,31 @@ class qa_baseband_acquisition(gr_unittest.TestCase):
             tb.run()
             self.assertEqual(len(tb.packets()), 1)
             self.assertAlmostEqual(tb.metadata(0, 'packet-rssi'), offset, delta=0.1)
+
+    def test_007_packet_frequency_offset(self):
+        """Each packet gets the carrier offset of its burst in ppm, plus the correction.
+
+        The estimate covers the burst's first symbols, where the post-detection filter is
+        still filling, which takes a few percent off it: within 5 % plus 0.2 ppm.
+        """
+        # 50 ksym/s at 868 MHz: the deviation of h = 0.5 is 14.4 ppm
+        scale = frequency_offset_scale(SAMPLES_PER_SYMBOL * 50_000, 868e6)
+        bits = frame_bits(fec.append_fcs(bytes(range(20))), preamble_octets=8)
+        for factor in (-1.3, 0, 0.5, 1.3):
+            expected = factor * DEVIATION * scale
+            for correction in (0, 2.5):
+                tb = baseband_receiver(modulate(bits, factor * DEVIATION), ppm_scale=scale)
+                tb.receiver.set_ppm_correction(correction)
+                tb.run()
+                self.assertEqual(len(tb.packets()), 1)
+                self.assertAlmostEqual(tb.metadata(0, 'packet-frequency-offset-ppm'), expected + correction,
+                                       delta=0.05 * abs(expected) + 0.2)
+
+    def test_008_no_frequency_offset_without_scale(self):
+        """Without a scale, as by default, packets carry no frequency offset."""
+        tb = self.receive(bytes(range(20)), preamble_octets=8)
+        self.assertEqual(len(tb.packets()), 1)
+        self.assertIsNone(tb.metadata(0, 'packet-frequency-offset-ppm'))
 
 
 if __name__ == '__main__':

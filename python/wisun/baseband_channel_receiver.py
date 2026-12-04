@@ -64,11 +64,20 @@ HEADER_BITS_UNCODED = 16 + 16
 HEADER_BITS_CODED = 16 + 32
 
 
+def frequency_offset_scale(sample_rate, carrier_frequency):
+    """Return the ppm of carrier frequency offset per rad/sample at the discriminator output.
+
+    The discriminator (gain 1) puts out the phase step per sample; a carrier offset of f Hz is
+    a step of 2 pi f / sample_rate.
+    """
+    return sample_rate / (2 * math.pi * carrier_frequency) * 1e6
+
+
 class baseband_channel_receiver(gr.hier_block2):
     """Block to receive Wi-SUN packets on a single baseband channel (i.e. already filtered and centered to 0 Hz)."""
 
     def __init__(self, samples_per_symbol, sfd=None, fec=False, gated_power_squelch=False, metadata=None,
-                 outside_channel_mask=False, rssi_offset=0):
+                 outside_channel_mask=False, rssi_offset=0, ppm_scale=0):
         """Initialize block.
 
         Set `outside_channel_mask` for a channel the regulatory channel mask excludes, so that
@@ -76,6 +85,10 @@ class baseband_channel_receiver(gr.hier_block2):
 
         `rssi_offset` [dB] is added to the RSSI values, which are dBFS without it; see
         `set_rssi_offset`.
+
+        With `ppm_scale` (see `frequency_offset_scale`), each packet gets the carrier
+        frequency offset of its burst as `packet-frequency-offset-ppm`; see
+        `set_ppm_correction` and `set_max_frequency_offset_ppm`.
 
         If `fec` is set, packets are expected to be FEC-coded (Wi-SUN PHY type 1). A coded mode changes
         nothing below the bits, so the receive chain up to and including the bit slicer is the same; what
@@ -112,7 +125,8 @@ class baseband_channel_receiver(gr.hier_block2):
         self.post_detection_filter_block = filter.fir_filter_fff(
             1, [1 / self._samples_per_symbol] * self._samples_per_symbol)
         self.dc_correction_block = wisun.tag_based_dc_correction_ff('squelch_sob', 'squelch_eob',
-                                                                    self._samples_per_symbol * DC_CORRECTION_SYMBOLS)
+                                                                    self._samples_per_symbol * DC_CORRECTION_SYMBOLS,
+                                                                    ppm_scale)
         self.agc_block = analog.agc_ff(1e-4, 1.0, 1.0, 1.5)
         # starts the symbol synchronizer on the timing of each preamble, right where the
         # burst starts: the estimate is not affected by the carrier offset the DC correction
@@ -196,3 +210,11 @@ class baseband_channel_receiver(gr.hier_block2):
     def set_rssi_offset(self, offset):
         """Set the offset [dB] added to the RSSI values, e.g. from an RSSI calibration."""
         self.rssi_tag_block.set_offset(offset)
+
+    def set_ppm_correction(self, ppm_correction):
+        """Set the correction [ppm] added to the frequency offsets, e.g. the receiver's own offset."""
+        self.dc_correction_block.set_ppm_correction(ppm_correction)
+
+    def set_max_frequency_offset_ppm(self, max_frequency_offset_ppm):
+        """Report packets beyond this frequency offset [ppm] as a warning; 0: none."""
+        self.packet_data_gate_block.set_max_frequency_offset_ppm(max_frequency_offset_ppm)
