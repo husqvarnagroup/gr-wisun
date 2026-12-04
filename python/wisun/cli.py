@@ -64,6 +64,8 @@ def add_receiver_arguments(parser):
     add_device_argument(parser)
     parser.add_argument('--gain', type=int, default=30, help="SDR hardware RX gain [dB]")
     add_input_attenuation_argument(parser)
+    parser.add_argument('--max-frequency-offset', type=float, default=10,
+                        help="Report packets beyond this carrier frequency offset [ppm] as a warning; 0: none")
     parser.add_argument('--dest-file', type=str, default="/tmp/gr-wisun-sniffer", help="Output file (FIFO)")
 
 
@@ -252,17 +254,17 @@ def build_configuration(regulatory_domain, channel_plan_id, phy_mode_id, allowed
     return config
 
 
-def rssi_calibration(sdr_label, settings, source, frequencies, args, subcommand):
-    """Look up the RSSI calibration for an opened SDR source and report it; return the correction.
+def calibration_correction(sdr_label, settings, source, frequencies, args, subcommand):
+    """Look up the calibration for an opened SDR source and report it; return the correction.
 
     `frequencies` are the channel frequencies received; `subcommand` is that of
     gr-wisun-rssi-calibration for the sniffer, for the command shown when there is no
     calibration.
     """
-    from .calibration import calibration_command, rssi_correction
+    from .calibration import calibration_command, look_up_correction
 
-    return rssi_correction(sdr_label, settings, source.get_bandwidth(0), frequencies, args.input_attenuation,
-                           calibration_command(subcommand, args))
+    return look_up_correction(sdr_label, settings, source.get_bandwidth(0), frequencies, args.input_attenuation,
+                              calibration_command(subcommand, args))
 
 
 def run_until_interrupted(flow_graph, after_start=None):

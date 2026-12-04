@@ -454,13 +454,20 @@ def calibration_command(subcommand, args) -> str:
     return " ".join(parts)
 
 
-class RssiCorrection:
-    """The RSSI offsets a sniffer applies: from a calibration, or none."""
+class Correction:
+    """What a sniffer corrects by a calibration: RSSI offsets and the SDR's frequency offset."""
 
     def __init__(self, calibration, input_attenuation):
         """Use `calibration` (None: RSSI stays in dBFS) with the given input attenuation [dB]."""
         self.calibration = calibration
         self.input_attenuation = input_attenuation
+
+    @property
+    def ppm_correction(self) -> float:
+        """Return the frequency offset [ppm] of the SDR, which corrects those of packets; 0 if unknown."""
+        if self.calibration is None or self.calibration.frequency_offset is None:
+            return 0.0
+        return self.calibration.frequency_offset
 
     def offsets(self, channel_frequencies, gain) -> dict:
         """Return the RSSI offset [dB] per channel, for a dict of channel frequencies [Hz]."""
@@ -470,8 +477,8 @@ class RssiCorrection:
                 for channel, frequency in channel_frequencies.items()}
 
 
-def rssi_correction(device_label, settings, actual_bandwidth, frequencies, input_attenuation, command,
-                    directory=None) -> RssiCorrection:
+def look_up_correction(device_label, settings, actual_bandwidth, frequencies, input_attenuation, command,
+                       directory=None) -> Correction:
     """Look up the calibration for a sniffer and report what was found.
 
     `frequencies` are the channel frequencies received, which the calibration has to cover;
@@ -479,16 +486,21 @@ def rssi_correction(device_label, settings, actual_bandwidth, frequencies, input
     """
     calibration = find(device_label, settings, actual_bandwidth, directory)
     if calibration is not None and not calibration.covers(frequencies):
-        sys.stderr.write(f"WARNING: RSSI calibration '{calibration.path}' does not cover all received channels\n")
+        sys.stderr.write(f"WARNING: calibration '{calibration.path}' does not cover all received channels\n")
         calibration = None
     sys.stdout.flush()
     if calibration is None:
-        sys.stderr.write(f"WARNING: no RSSI calibration for SDR '{device_label}' with these settings; "
-                         "RSSI values are relative (dBFS).\n"
+        sys.stderr.write(f"WARNING: no calibration for SDR '{device_label}' with these settings; "
+                         "RSSI values are relative (dBFS), frequency offsets relative to the SDR.\n"
                          f"         To record one:\n         {command}\n")
     else:
-        print(f"RSSI calibration: {calibration.path}\n"
+        if calibration.frequency_offset is None:
+            frequency = "no SDR frequency offset in it; frequency offsets are relative to the SDR"
+        else:
+            frequency = f"SDR frequency offset {calibration.frequency_offset:+.2f}\u202fppm, corrected"
+        print(f"Calibration: {calibration.path}\n"
               f"  created {calibration.created}, signal generator '{calibration.signal_generator}', "
               f"measured with {calibration.input_attenuation:g}\u202fdB input attenuation; "
-              f"now {input_attenuation:g}\u202fdB; RSSI values are in dBm")
-    return RssiCorrection(calibration, input_attenuation)
+              f"now {input_attenuation:g}\u202fdB; RSSI values are in dBm\n"
+              f"  {frequency}")
+    return Correction(calibration, input_attenuation)

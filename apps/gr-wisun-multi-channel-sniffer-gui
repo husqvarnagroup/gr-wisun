@@ -21,11 +21,11 @@ from gnuradio.wisun.cli import (
     add_oversampling_argument,
     add_receiver_arguments,
     build_configuration,
+    calibration_correction,
     ensure_fifo,
     handle_list_arguments,
     open_output,
     parse_channels,
-    rssi_calibration,
 )
 from gnuradio.wisun.iq_recorder_c import iq_recorder_c
 from gnuradio.wisun.multi_channel_sniffer import MultiChannelSniffer
@@ -44,10 +44,11 @@ class GuiMultiChannelSniffer(MultiChannelSniffer, Qt.QWidget):
     """
 
     def __init__(self, device_string, gain, wisun_config, update_rate, oversampling,
-                 record_buffer_s=0):
+                 record_buffer_s=0, max_frequency_offset_ppm=0):
         """Build the flow graph and the GUI for the given configuration."""
         MultiChannelSniffer.__init__(self, device_string, gain, wisun_config,
                                      oversampling=oversampling,
+                                     max_frequency_offset_ppm=max_frequency_offset_ppm,
                                      name="Multi-Channel Wi-SUN FSK Sniffer", catch_exceptions=True)
 
         Qt.QWidget.__init__(self)
@@ -138,8 +139,8 @@ class GuiMultiChannelSniffer(MultiChannelSniffer, Qt.QWidget):
     def set_gain(self, gain):
         """Set the receiver gain, called by the GUI slider; the RSSI offsets follow it."""
         self.osmosdr_source.set_gain(gain, 0)
-        if self.rssi_correction is not None:
-            self.set_rssi_correction(self.rssi_correction)
+        if self.correction is not None:
+            self.set_calibration(self.correction)
 
     def default_recording_name(self):
         """Return a file name in the current directory describing time, receiver and Wi-SUN mode."""
@@ -197,9 +198,9 @@ def main():
     sdr_label = device_identity(args.device)
     qapp = Qt.QApplication(sys.argv)
     sniffer = GuiMultiChannelSniffer(args.device, args.gain, config, args.update_rate,
-                                     args.oversampling, args.record_buffer_s)
-    sniffer.set_rssi_correction(rssi_calibration(sdr_label, sniffer.settings, sniffer.osmosdr_source,
-                                                 sniffer.channel_frequencies.values(), args, "multi-channel"))
+                                     args.oversampling, args.record_buffer_s, args.max_frequency_offset)
+    sniffer.set_calibration(calibration_correction(sdr_label, sniffer.settings, sniffer.osmosdr_source,
+                                                   sniffer.channel_frequencies.values(), args, "multi-channel"))
     open_output(sniffer.file_sink, args.dest_file)
 
     # not cli.run_until_interrupted: this one has to leave the Qt event loop rather than
