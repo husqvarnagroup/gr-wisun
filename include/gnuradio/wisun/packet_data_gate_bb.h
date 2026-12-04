@@ -51,6 +51,16 @@ public:
      * The channel is used purely for debugging (include current channel in log messages).
      */
     virtual void set_channel(int16_t channel) = 0;
+
+    /*!
+     * \brief Set the frequency offset [ppm] above which a packet is reported as a
+     * warning.
+     *
+     * The frequency offset of a packet is that of the "frequency-offset-ppm" tag last
+     * seen in its burst ahead of the packet; it is added to the packet as tag
+     * "packet-frequency-offset-ppm". 0, the default, reports none.
+     */
+    virtual void set_max_frequency_offset_ppm(double max_frequency_offset_ppm) = 0;
 };
 
 } // namespace wisun

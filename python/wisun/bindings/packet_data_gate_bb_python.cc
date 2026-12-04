@@ -14,7 +14,7 @@
 /* BINDTOOL_GEN_AUTOMATIC(0)                                                       */
 /* BINDTOOL_USE_PYGCCXML(0)                                                        */
 /* BINDTOOL_HEADER_FILE(packet_data_gate_bb.h)                                        */
-/* BINDTOOL_HEADER_FILE_HASH(4bafcd4e4851657b578d4923d7ec3747)                     */
+/* BINDTOOL_HEADER_FILE_HASH(73a5d3fabebd07d0bd9b3c7729e3b8cf)                     */
 /***********************************************************************************/
 
 #include <pybind11/complex.h>
@@ -48,6 +48,12 @@ void bind_packet_data_gate_bb(py::module& m)
              &packet_data_gate_bb::set_channel,
              py::arg("channel"),
              D(packet_data_gate_bb, set_channel))
+
+
+        .def("set_max_frequency_offset_ppm",
+             &packet_data_gate_bb::set_max_frequency_offset_ppm,
+             py::arg("max_frequency_offset_ppm"),
+             D(packet_data_gate_bb, set_max_frequency_offset_ppm))
 
         ;
 }
