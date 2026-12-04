@@ -22,6 +22,7 @@ add_subdirectory(bindings)
 # keep this list sorted, so that a missing entry is easy to spot
 gr_python_install(FILES __init__.py
     baseband_channel_receiver.py
+    calibration.py
     cli.py
     configuration.py
     fec.py
@@ -67,3 +68,4 @@ GR_ADD_TEST(qa_pdu_duplicate_monitor ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE
 GR_ADD_TEST(qa_preamble_timing_estimator_ff ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/qa_preamble_timing_estimator_ff.py)
 GR_ADD_TEST(qa_iq_recorder_c ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/qa_iq_recorder_c.py)
 GR_ADD_TEST(qa_receiver_gain ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/qa_receiver_gain.py)
+GR_ADD_TEST(qa_calibration ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/qa_calibration.py)
