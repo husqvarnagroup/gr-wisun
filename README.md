@@ -167,9 +167,11 @@ Packets should now be visible in the GUI and in Wireshark:
 Applications
 ============
 
-All sniffers add the RSSI of each packet. It is in dBm if an RSSI
+All sniffers add the RSSI of each packet. It is in dBm if a
 calibration for the SDR and its settings is available, and relative
-(dBFS) otherwise; see [RSSI Calibration](#rssi-calibration).
+(dBFS) otherwise; see [Calibration](#calibration). They also add the
+carrier frequency offset of each packet; see
+[Frequency Offset](#frequency-offset).
 
 gr-wisun-single-channel-sniffer
 -------------------------------
@@ -330,12 +332,14 @@ flow-graph generated for the two-mode example above:
 
 <img src="docs/flowgraphs/multi-mode-sniffer.svg" alt="Multi-Mode Multi-Channel Sniffer Flow-Graph" width="2000"/>
 
-RSSI Calibration
-================
+Calibration
+===========
 
 Without calibration, the RSSI of a packet (Wireshark: RSS) is relative:
 the level of its channel in the SDR's samples, in dBFS. A calibration
 measures the SDR's RX gain with a signal generator, which makes it dBm.
+In the same run, it measures the SDR's frequency offset, which corrects
+the frequency offsets of packets.
 
 - **RX gain** [dB] = tone level in the SDR's samples [dBFS] − level at
   the SDR input [dBm], measured on a grid of:
@@ -346,6 +350,9 @@ measures the SDR's RX gain with a signal generator, which makes it dBm.
   - **gains:** the SDR's full gain range, spread evenly at most
     10 dB apart (`--gain-step-db`), or `--gain-steps N`
 - **Interpolation:** linear, in gain and in frequency.
+- **SDR frequency offset** [ppm]: from where the tones land, with the
+  signal generator as frequency reference; the median over all points
+  goes into the header.
 - **Validity:** one calibration per SDR and SDR settings (centre
   frequency, sample rate, bandwidth). A sniffer only uses it if every
   channel it receives lies within the measured frequencies.
@@ -476,6 +483,33 @@ The calibrated RSSI is only accurate in the receiver's linear range:
   10 dB SNR, +3 dB at 0 dB SNR
 - **strong signals**, also on other frequencies within the sampled band,
   can compress the front end and read low
+
+Frequency Offset
+================
+
+Each packet gets the carrier frequency offset of its transmitter as
+pcapng packet comment, e.g. `frequency offset: +12.3 ppm`.
+
+- **Wireshark:** the comment shows under the packet; filter with
+  `frame.comment contains "frequency offset"`, or add a column with the
+  field `frame.comment`.
+- **Warning:** a packet beyond `--max-frequency-offset` (default
+  10 ppm; 0: off) is also reported on the console, e.g.
+  `packet with frequency offset +12.3 ppm (channel: 5)`.
+- **Reference:** the SDR, corrected by its frequency offset from the
+  calibration, so in effect the signal generator. Without a calibration,
+  or with one recorded before this was added, the values include the
+  SDR's own offset (about ±1 ppm for an SDR with TCXO).
+- **Measurement:** the mean frequency over preamble symbols 20 to 44 of
+  the burst. The first 20 are left out: a transmitter's frequency often
+  still settles there, by 2 to 10 ppm on a recording from
+  `gr-wisun-test-suite`, whose devices the measurement gets right to
+  0.01 ppm. A preamble shorter than about 44 symbols after the squelch
+  opens reaches into the sync word and biases the value.
+- **No value:** for a packet whose burst has no measurement of its own,
+  where the squelch stays open from the packet before (e.g. an
+  acknowledgement right after a frame), or the burst ends before the
+  measurement completes.
 
 Tips for Practical Use
 ======================
