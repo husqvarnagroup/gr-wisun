@@ -30,6 +30,14 @@ RSSI_TAG_SYMBOLS = 20  # number of symbols to evaluate per RSSI-tag; should be <
 # symbols the estimate catches the squelch's rising edge and the same tests collapse.
 DC_CORRECTION_SYMBOLS = 20
 
+# Number of symbols after the DC correction's estimate over which the carrier frequency
+# offset reported for a packet is measured. The DC correction has to estimate right at the
+# start of the burst, where a transmitter's frequency is often still settling: on a
+# gr-wisun-test-suite recording, the first 20 symbols read 2 to 10 ppm away from the rest
+# of the preamble, whose symbols 20 to 50 give each device's offset to 0.01 ppm. 24 more
+# symbols stay within a 64-symbol preamble with some margin for a late squelch.
+FREQUENCY_OFFSET_SYMBOLS = 24
+
 # Squelch threshold above the noise floor, in dB; the squelch closes 3 dB below it again.
 # Below the threshold a burst is not received at all, however clean its bits, so the
 # threshold sets the sensitivity: measured against gr-wisun-test-suite's noise sweeps, 14
@@ -126,7 +134,8 @@ class baseband_channel_receiver(gr.hier_block2):
             1, [1 / self._samples_per_symbol] * self._samples_per_symbol)
         self.dc_correction_block = wisun.tag_based_dc_correction_ff('squelch_sob', 'squelch_eob',
                                                                     self._samples_per_symbol * DC_CORRECTION_SYMBOLS,
-                                                                    ppm_scale)
+                                                                    ppm_scale, 0,
+                                                                    self._samples_per_symbol * FREQUENCY_OFFSET_SYMBOLS)
         self.agc_block = analog.agc_ff(1e-4, 1.0, 1.0, 1.5)
         # starts the symbol synchronizer on the timing of each preamble, right where the
         # burst starts: the estimate is not affected by the carrier offset the DC correction

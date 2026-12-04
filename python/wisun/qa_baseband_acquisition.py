@@ -228,8 +228,8 @@ class qa_baseband_acquisition(gr_unittest.TestCase):
     def test_007_packet_frequency_offset(self):
         """Each packet gets the carrier offset of its burst in ppm, plus the correction.
 
-        The estimate covers the burst's first symbols, where the post-detection filter is
-        still filling, which takes a few percent off it: within 5 % plus 0.2 ppm.
+        Measured after the DC correction's estimate, on the rest of the preamble, it is
+        exact for a burst without a start-up transient.
         """
         # 50 ksym/s at 868 MHz: the deviation of h = 0.5 is 14.4 ppm
         scale = frequency_offset_scale(SAMPLES_PER_SYMBOL * 50_000, 868e6)
@@ -242,7 +242,7 @@ class qa_baseband_acquisition(gr_unittest.TestCase):
                 tb.run()
                 self.assertEqual(len(tb.packets()), 1)
                 self.assertAlmostEqual(tb.metadata(0, 'packet-frequency-offset-ppm'), expected + correction,
-                                       delta=0.05 * abs(expected) + 0.2)
+                                       delta=0.05)
 
     def test_008_no_frequency_offset_without_scale(self):
         """Without a scale, as by default, packets carry no frequency offset."""

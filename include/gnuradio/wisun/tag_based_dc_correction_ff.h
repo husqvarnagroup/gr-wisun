@@ -58,6 +58,11 @@ public:
      * added where its estimation completes.
      * \param ppm_correction Added to that frequency offset [ppm], e.g. the frequency
      * offset of the receiver itself, from a calibration.
+     * \param ppm_estimation_length Number of samples after the DC offset estimation over
+     * which the frequency offset is refined, from the corrected output, before the tag is
+     * added. A transmitter's frequency is often still settling at the start of a burst,
+     * where the DC offset estimation has to be. 0: no refinement, the tag comes with the
+     * DC offset estimate. A burst that ends before the refinement completes gets no tag.
      *
      * To avoid accidental use of raw pointers, wisun::tag_based_dc_correction_ff's
      * constructor is in a private implementation
@@ -68,7 +73,8 @@ public:
                      const std::string signal_end_tag,
                      const int estimation_length,
                      const double ppm_scale = 0,
-                     const double ppm_correction = 0);
+                     const double ppm_correction = 0,
+                     const int ppm_estimation_length = 0);
 
     /*!
      * \brief Set the correction [ppm] added to the frequency offset of each burst.

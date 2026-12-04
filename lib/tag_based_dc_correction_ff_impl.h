@@ -34,6 +34,14 @@ private:
     const double d_ppm_scale;
     // set once the calibration has been looked up, possibly while work() runs
     std::atomic<double> d_ppm_correction;
+    const int d_ppm_estimation_length;
+    /* refining the frequency offset of the current burst from the corrected output */
+    bool d_ppm_refining;
+    int d_ppm_sample_count;
+    double d_ppm_residual;
+
+    /*! \brief Add the frequency offset tag for the burst at output item \p offset. */
+    void add_frequency_offset_tag(uint64_t offset, double dc_offset);
 
     /*! \brief Begin estimating the offset of a new burst starting at \p start_offset. */
     void start_estimation(uint64_t start_offset);
@@ -43,7 +51,8 @@ public:
                                     const std::string signal_end_tag,
                                     const int estimation_length,
                                     const double ppm_scale,
-                                    const double ppm_correction);
+                                    const double ppm_correction,
+                                    const int ppm_estimation_length);
     ~tag_based_dc_correction_ff_impl();
 
     void set_ppm_correction(double ppm_correction) override
