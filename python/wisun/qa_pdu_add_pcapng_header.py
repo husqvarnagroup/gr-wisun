@@ -474,6 +474,28 @@ class qa_pdu_add_pcapng_header(gr_unittest.TestCase):
         data = bytes(pmt.u8vector_elements(pmt.cdr(msg_debug.get_message(0))))
         self.assertEqual(struct.unpack("<I", data[20:24])[0], 1)  # captured length
 
+    def test_008_the_frequency_offset_is_a_packet_comment(self):
+        """The frequency offset of a packet is a comment option, after the flags; none without one."""
+        metadata = pmt.dict_add(pmt.make_dict(), pmt.string_to_symbol("packet-frequency-offset-ppm"),
+                                pmt.from_double(-12.34))
+        data = self.packet_block(metadata, list(range(20)))
+        comment = b"frequency offset: -12.3 ppm"
+        padded = comment + bytes(-len(comment) % 4)
+        # block total length, at both ends, covers the comment
+        self.assertEqual(struct.unpack("<L", data[4:8])[0], len(data))
+        self.assertEqual(struct.unpack("<L", data[-4:])[0], len(data))
+        options = data[-4 - 12 - 4 - len(padded):-4]
+        self.assertEqual(struct.unpack("<HH", options[:4]), (2, 4))  # epb_flags
+        self.assertEqual(struct.unpack("<HH", options[8:12]), (1, len(comment)))  # opt_comment
+        self.assertEqual(options[12:12 + len(padded)], padded)
+        self.assertEqual(struct.unpack("<HH", options[-4:]), (0, 0))  # end of options
+
+        self.setUp()
+        data = self.packet_block(pmt.make_dict(), list(range(20)))
+        self.assertNotIn(b"frequency offset", data)
+        self.assertEqual(struct.unpack("<HH", data[-16:-12]), (2, 4))
+        self.assertEqual(struct.unpack("<HH", data[-8:-4]), (0, 0))
+
 
 if __name__ == '__main__':
     gr_unittest.run(qa_pdu_add_pcapng_header)

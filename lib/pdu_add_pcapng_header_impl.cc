@@ -16,6 +16,8 @@
 #include <gnuradio/pdu.h>
 #include <gnuradio/io_signature.h>
 #include <pmt/pmt.h>
+#include <cstdio>
+#include <string>
 
 /* libpcap link-layer header types, as written into the file */
 #define WTAP_ENCAP_IEEE802_15_4_WITHFCS (195)
@@ -27,6 +29,7 @@
  * about the frame beyond its bytes. [pcapng] 4.3.1, where bit 0 is the least significant.
  */
 #define PCAPNG_OPTION_CODE_END_OF_OPTIONS (0)
+#define PCAPNG_OPTION_CODE_COMMENT (1)
 #define PCAPNG_OPTION_CODE_EPB_FLAGS (2)
 #define PCAPNG_EPB_FLAGS_DIRECTION_INBOUND (1u << 0)
 #define PCAPNG_EPB_FLAGS_RECEPTION_PROMISCUOUS (4u << 2)
@@ -58,6 +61,8 @@ static const pmt::pmt_t pmt_key_phy_type = pmt::string_to_symbol("packet-phy-typ
 static const pmt::pmt_t pmt_key_phy_mode = pmt::string_to_symbol("packet-phy-mode");
 static const pmt::pmt_t pmt_key_phr_fcs_type = pmt::string_to_symbol("wisun-packet-phr-fcs-type");
 static const pmt::pmt_t pmt_key_fcs_valid = pmt::string_to_symbol("wisun-fcs-valid");
+static const pmt::pmt_t pmt_key_frequency_offset =
+    pmt::string_to_symbol("packet-frequency-offset-ppm");
 
 pdu_add_pcapng_header::sptr
 pdu_add_pcapng_header::make(const bool prepend_section_header_block,
@@ -226,8 +231,24 @@ void pdu_add_pcapng_header_impl::handle_msg(pmt::pmt_t msg)
             tap_header_length += sizeof(struct ieee802_15_4_tap_dlt_header_sun_phy_information);
         }
     }
+    /*
+     * The frequency offset goes into a comment: the TAP header has no field for it, and
+     * Wireshark shows comments as they are (and filters on frame.comment).
+     */
+    std::string comment;
+    if (pmt::dict_has_key(msg_meta, pmt_key_frequency_offset)) {
+        const double ppm =
+            pmt::to_double(pmt::cdr(pmt::assoc(pmt_key_frequency_offset, msg_meta)));
+        char text[64];
+        snprintf(text, sizeof(text), "frequency offset: %+.1f ppm", ppm);
+        comment = text;
+    }
+    const size_t comment_padding = -comment.length() % 4;
+    const size_t comment_option_length =
+        comment.empty() ? 0 : 4 + comment.length() + comment_padding;
+
     size_t output_length = epb_header_full_length + tap_header_length + payload_length + padding
-                           + PCAPNG_EPB_OPTIONS_LENGTH;
+                           + PCAPNG_EPB_OPTIONS_LENGTH + comment_option_length;
     pmt::pmt_t out_vect = pmt::make_u8vector(output_length, 0);
     uint8_t* out = pmt::u8vector_writable_elements(out_vect, output_length);
 
@@ -408,8 +429,16 @@ void pdu_add_pcapng_header_impl::handle_msg(pmt::pmt_t msg)
     *(uint16_t*)&out[options_idx] = PCAPNG_OPTION_CODE_EPB_FLAGS;
     *(uint16_t*)&out[options_idx + 2] = 4;
     *(uint32_t*)&out[options_idx + 4] = epb_flags;
-    *(uint16_t*)&out[options_idx + 8] = PCAPNG_OPTION_CODE_END_OF_OPTIONS;
-    *(uint16_t*)&out[options_idx + 10] = 0;
+    options_idx += 8;
+    if (!comment.empty()) {
+        /* the padding is already zero, as the whole output is */
+        *(uint16_t*)&out[options_idx] = PCAPNG_OPTION_CODE_COMMENT;
+        *(uint16_t*)&out[options_idx + 2] = comment.length();
+        memcpy(&out[options_idx + 4], comment.data(), comment.length());
+        options_idx += comment_option_length;
+    }
+    *(uint16_t*)&out[options_idx] = PCAPNG_OPTION_CODE_END_OF_OPTIONS;
+    *(uint16_t*)&out[options_idx + 2] = 0;
 
     /* create & send msg */
     pmt::pmt_t out_msg = pmt::cons(pmt::get_PMT_NIL(), out_vect);
