@@ -25,6 +25,7 @@ gr_python_install(FILES __init__.py
     cli.py
     configuration.py
     fec.py
+    iq_recorder_c.py
     multi_channel_receiver.py
     multi_channel_sniffer.py
     parameters.py
@@ -63,3 +64,4 @@ GR_ADD_TEST(qa_multi_channel_receiver ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURC
 GR_ADD_TEST(qa_clipping_detector_c ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/qa_clipping_detector_c.py)
 GR_ADD_TEST(qa_pdu_duplicate_monitor ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/qa_pdu_duplicate_monitor.py)
 GR_ADD_TEST(qa_preamble_timing_estimator_ff ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/qa_preamble_timing_estimator_ff.py)
+GR_ADD_TEST(qa_iq_recorder_c ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/qa_iq_recorder_c.py)
