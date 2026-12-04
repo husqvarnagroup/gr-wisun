@@ -141,9 +141,14 @@ int packet_data_gate_bb_impl::general_work(int noutput_items,
         return 0;
     }
 
-    /* the frequency offset of the burst, on the first item of the packet */
+    /*
+     * The frequency offset of the burst, on the first item of the packet. It is used up:
+     * where a squelch stays open from one packet to the next, which may be another
+     * device's, the next gets none rather than one that may not be its own.
+     */
     if (d_frequency_offset_pending) {
         d_frequency_offset_pending = false;
+        d_frequency_offset_valid = false;
         add_item_tag(0,
                      nitems_written(0),
                      pmt_key_packet_frequency_offset,

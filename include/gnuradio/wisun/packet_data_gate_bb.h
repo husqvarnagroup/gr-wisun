@@ -57,8 +57,9 @@ public:
      * warning.
      *
      * The frequency offset of a packet is that of the "frequency-offset-ppm" tag last
-     * seen in its burst ahead of the packet; it is added to the packet as tag
-     * "packet-frequency-offset-ppm". 0, the default, reports none.
+     * seen in its burst ahead of the packet, if no earlier packet has used it; it is
+     * added to the packet as tag "packet-frequency-offset-ppm". 0, the default, reports
+     * none.
      */
     virtual void set_max_frequency_offset_ppm(double max_frequency_offset_ppm) = 0;
 };

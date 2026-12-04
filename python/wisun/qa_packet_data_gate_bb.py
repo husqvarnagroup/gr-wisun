@@ -281,6 +281,20 @@ class qa_packet_data_gate_bb(gr_unittest.TestCase):
         _, logged = self.run_two_bursts(packet_data_gate_bb("wisun-packet"), frequency_offset=-12.5)
         self.assertNotIn("frequency offset", logged)
 
+    def test_010_frequency_offset_used_once(self):
+        """A second packet in the same burst gets no frequency offset: it may be another device's."""
+        src = blocks.vector_source_b([0, 1] * 20,
+                                     tags=(make_tag("squelch_sob", True, 0),
+                                           make_tag("frequency-offset-ppm", 3.0, 1),
+                                           make_tag("wisun-packet", 1, 2),
+                                           make_tag("wisun-packet", 1, 20)))
+        dst = blocks.vector_sink_b()
+        self.tb.connect(src, packet_data_gate_bb("wisun-packet"), dst)
+        self.tb.run()
+        offsets = [(t.offset, pmt.to_double(t.value)) for t in dst.tags()
+                   if str(t.key) == "packet-frequency-offset-ppm"]
+        self.assertEqual(offsets, [(0, 3.0)])
+
 
 if __name__ == '__main__':
     gr_unittest.run(qa_packet_data_gate_bb)
