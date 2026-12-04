@@ -11,6 +11,7 @@ not mean editing four listings that have to agree.
 """
 
 import os
+import re
 import signal
 import stat
 import sys
@@ -46,10 +47,21 @@ CONFIGURATION_EXCEPTIONS = (
 )
 
 
-def add_receiver_arguments(parser):
-    """Add the SDR and output options every application takes."""
+def add_device_argument(parser):
+    """Add the option selecting the SDR."""
     parser.add_argument('--device', type=str, default=None,
                         help="OsmoSDR device string (leave empty if only one SDR connected)")
+
+
+def add_input_attenuation_argument(parser):
+    """Add the option giving the fixed attenuation ahead of the SDR input, for calibrated RSSI values."""
+    parser.add_argument('--input-attenuation', type=float, default=0,
+                        help="Fixed attenuation ahead of the SDR input [dB], e.g. an attenuator or cable loss")
+
+
+def add_receiver_arguments(parser):
+    """Add the SDR and output options every sniffer takes."""
+    add_device_argument(parser)
     parser.add_argument('--gain', type=int, default=30, help="SDR hardware RX gain [dB]")
     parser.add_argument('--dest-file', type=str, default="/tmp/gr-wisun-sniffer", help="Output file (FIFO)")
 
@@ -63,6 +75,54 @@ def add_mode_arguments(parser):
     parser.add_argument('-p', '--channel-plan', type=int, default=32, help="Wi-SUN channel plan ID")
     parser.add_argument('-t', '--phy-type', type=int, default=0, help="Wi-SUN PHY type")
     parser.add_argument('-m', '--phy-mode', type=int, default=1, help="Wi-SUN PHY mode")
+
+
+def add_channel_argument(parser):
+    """Add the option selecting the channel of the single-channel sniffer."""
+    parser.add_argument('-c', '--channel', type=int, default=0, help="Wi-SUN channel to receive")
+
+
+def add_channels_argument(parser):
+    """Add the option selecting the channels of the multi-channel sniffers; see `parse_channels`."""
+    parser.add_argument('-c', '--channels', type=str, default="",
+                        help="Wi-SUN channels to receive; empty: all channels")
+
+
+def parse_channels(text):
+    """Parse a comma-separated channel list; an empty one means every channel."""
+    return [] if len(text) == 0 else [int(channel) for channel in text.split(',')]
+
+
+def add_multi_mode_arguments(parser):
+    """Add the options of the multi-mode sniffer: SDR settings and modes; see `parse_mode`."""
+    parser.add_argument('-s', '--sample-rate', type=float, default=8e6, help="SDR hardware sample rate [Hz]")
+    parser.add_argument('-f', '--frequency', type=float, default=866.1e6, help="SDR hardware center frequency [Hz]")
+    parser.add_argument('-r', '--regulatory-domain', type=str, default="EU", help="Wi-SUN regulatory domain")
+    parser.add_argument('-m', '--mode', action='append', default=[],
+                        help="Wi-SUN mode to receive (tuple with channel plan ID, PHY type, PHY mode). "
+                        "Repeat argument for multiple modes.")
+
+
+def parse_mode(mode, index, regulatory_domain, mask_channels_only):
+    """Parse one `channel plan, PHY type, PHY mode` triple into a configuration."""
+    if not re.match(r"^\d+,\d+,\d+$", mode):
+        sys.stderr.write(f"Error: invalid mode '{mode}'\n")
+        sys.stderr.write("Please specify mode as tuple of channel plan ID, PHY type, PHY mode, e.g. '32,0,1'.\n")
+        sys.exit(1)
+    channel_plan_id, phy_type, phy_mode = (int(x) for x in mode.split(','))
+    return build_configuration(regulatory_domain=regulatory_domain,
+                               channel_plan_id=channel_plan_id,
+                               phy_mode_id=(phy_type << 4) + phy_mode,
+                               mask_channels_only=mask_channels_only,
+                               label=f" [{index}]")
+
+
+def parse_modes(args):
+    """Parse the modes of the multi-mode options into configurations; exit if there are none."""
+    if len(args.mode) == 0:
+        sys.stderr.write("Please specify at least one mode with '-m'.\n")
+        sys.exit(1)
+    return [parse_mode(mode, i, args.regulatory_domain, args.mask_channels_only) for i, mode in enumerate(args.mode)]
 
 
 def add_oversampling_argument(parser):

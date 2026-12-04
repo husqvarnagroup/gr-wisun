@@ -5,8 +5,6 @@
 
 """Sniffer application to receive a multiple Wi-SUN channels for packet analysis with Wireshark."""
 
-import re
-import sys
 from argparse import ArgumentDefaultsHelpFormatter, ArgumentParser
 from collections import OrderedDict
 
@@ -14,11 +12,12 @@ from gnuradio import blocks, gr, pdu, wisun
 from gnuradio.wisun.cli import (
     add_channel_mask_argument,
     add_list_arguments,
+    add_multi_mode_arguments,
     add_oversampling_argument,
     add_receiver_arguments,
-    build_configuration,
     ensure_fifo,
     handle_list_arguments,
+    parse_modes,
     run_until_interrupted,
 )
 from gnuradio.wisun.parameters import (
@@ -87,20 +86,6 @@ class GrWisunMultiModeMultiChannelSniffer(gr.top_block):
         self.connect((pdu_to_tagged_stream, 0), (file_sink, 0))
 
 
-def parse_mode(mode, index, regulatory_domain, mask_channels_only):
-    """Parse one `channel plan, PHY type, PHY mode` triple into a configuration."""
-    if not re.match(r"^\d+,\d+,\d+$", mode):
-        sys.stderr.write(f"Error: invalid mode '{mode}'\n")
-        sys.stderr.write("Please specify mode as tuple of channel plan ID, PHY type, PHY mode, e.g. '32,0,1'.\n")
-        sys.exit(1)
-    channel_plan_id, phy_type, phy_mode = (int(x) for x in mode.split(','))
-    return build_configuration(regulatory_domain=regulatory_domain,
-                               channel_plan_id=channel_plan_id,
-                               phy_mode_id=(phy_type << 4) + phy_mode,
-                               mask_channels_only=mask_channels_only,
-                               label=f" [{index}]")
-
-
 def write_flow_graph(sniffer, path):
     """Write the flow graph in Graphviz dot format; only possible once it is running."""
     with open(path, 'w') as f:
@@ -118,12 +103,7 @@ def main():
     add_receiver_arguments(parser)
     add_channel_mask_argument(parser)
     add_oversampling_argument(parser)
-    parser.add_argument('-s', '--sample-rate', type=float, default=8e6, help="SDR hardware sample rate [Hz]")
-    parser.add_argument('-f', '--frequency', type=float, default=866.1e6, help="SDR hardware center frequency [Hz]")
-    parser.add_argument('-r', '--regulatory-domain', type=str, default="EU", help="Wi-SUN regulatory domain")
-    parser.add_argument('-m', '--mode', action='append', default=[],
-                        help="Wi-SUN mode to receive (tuple with channel plan ID, PHY type, PHY mode). "
-                        "Repeat argument for multiple modes.")
+    add_multi_mode_arguments(parser)
     add_list_arguments(parser)
     parser.add_argument('--flow-graph-file', type=str, default=None,
                         help="Write flow-graph to given file (Graphviz dot format).")
@@ -132,10 +112,6 @@ def main():
     handle_list_arguments(args)
     ensure_fifo(args.dest_file)
 
-    if len(args.mode) == 0:
-        sys.stderr.write("Please specify at least one mode with '-m'.\n")
-        sys.exit(1)
-
     print("Receiver settings:")
     tabular_pretty_print(OrderedDict([
         ("Sample rate", f"{args.sample_rate / 1e6:.1f} MHz"),
@@ -143,8 +119,7 @@ def main():
         ("Gain", f"{args.gain}"),
     ]))
 
-    configs = [parse_mode(mode, i, args.regulatory_domain, args.mask_channels_only)
-               for i, mode in enumerate(args.mode)]
+    configs = parse_modes(args)
 
     sniffer = GrWisunMultiModeMultiChannelSniffer(args.device,
                                                  args.gain,

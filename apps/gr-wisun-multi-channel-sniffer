@@ -9,6 +9,7 @@ from argparse import ArgumentDefaultsHelpFormatter, ArgumentParser
 
 from gnuradio.wisun.cli import (
     add_channel_mask_argument,
+    add_channels_argument,
     add_list_arguments,
     add_mode_arguments,
     add_oversampling_argument,
@@ -16,14 +17,10 @@ from gnuradio.wisun.cli import (
     build_configuration,
     ensure_fifo,
     handle_list_arguments,
+    parse_channels,
     run_until_interrupted,
 )
 from gnuradio.wisun.multi_channel_sniffer import MultiChannelSniffer
-
-
-def parse_channels(text):
-    """Parse a comma-separated channel list; an empty one means every channel."""
-    return [] if len(text) == 0 else [int(channel) for channel in text.split(',')]
 
 
 def main():
@@ -34,8 +31,7 @@ def main():
     add_mode_arguments(parser)
     add_channel_mask_argument(parser)
     add_oversampling_argument(parser)
-    parser.add_argument('-c', '--channels', type=str, default="",
-                        help="Wi-SUN channels to receive; empty: all channels")
+    add_channels_argument(parser)
     add_list_arguments(parser)
     args = parser.parse_args()
 
