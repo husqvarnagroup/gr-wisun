@@ -89,6 +89,26 @@ class qa_rssi_tag_cc(gr_unittest.TestCase):
                                                 abs(1.3 + 1.4j)**2 + abs(1.4 - 1.5j)**2) / 4),
                                5)
 
+    def test_003_offset(self):
+        """Test that the offset is added to every RSSI value."""
+        src = blocks.vector_source_c((2,) * 8)
+        blk = rssi_tag_cc(4, -30.5)
+        dst = blocks.vector_sink_c()
+        self.tb.connect(src, blk, dst)
+        self.tb.run()
+        values = [float(str(tag.value)) for tag in dst.tags()]
+        self.assertFloatTuplesAlmostEqual(values, [10 * math.log10(4) - 30.5] * 2, 5)
+
+    def test_004_set_offset(self):
+        """Test that a changed offset applies to the following tags."""
+        blk = rssi_tag_cc(4)
+        blk.set_offset(12)
+        src = blocks.vector_source_c((1,) * 4)
+        dst = blocks.vector_sink_c()
+        self.tb.connect(src, blk, dst)
+        self.tb.run()
+        self.assertAlmostEqual(float(str(dst.tags()[0].value)), 12, 5)
+
 
 if __name__ == '__main__':
     gr_unittest.run(qa_rssi_tag_cc)
