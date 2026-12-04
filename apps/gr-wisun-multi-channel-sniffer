@@ -17,10 +17,13 @@ from gnuradio.wisun.cli import (
     build_configuration,
     ensure_fifo,
     handle_list_arguments,
+    open_output,
     parse_channels,
+    rssi_calibration,
     run_until_interrupted,
 )
 from gnuradio.wisun.multi_channel_sniffer import MultiChannelSniffer
+from gnuradio.wisun.sdr import device_identity
 
 
 def main():
@@ -44,8 +47,12 @@ def main():
                                  allowed_channels=parse_channels(args.channels),
                                  mask_channels_only=args.mask_channels_only)
 
-    run_until_interrupted(MultiChannelSniffer(args.device, args.gain, args.dest_file, config,
-                                             oversampling=args.oversampling))
+    sdr_label = device_identity(args.device)
+    sniffer = MultiChannelSniffer(args.device, args.gain, config, oversampling=args.oversampling)
+    sniffer.set_rssi_correction(rssi_calibration(sdr_label, sniffer.settings, sniffer.osmosdr_source,
+                                                 sniffer.channel_frequencies.values(), args, "multi-channel"))
+    open_output(sniffer.file_sink, args.dest_file)
+    run_until_interrupted(sniffer)
 
 
 if __name__ == '__main__':

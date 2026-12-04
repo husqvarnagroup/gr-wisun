@@ -457,6 +457,7 @@ def rssi_correction(device_label, settings, actual_bandwidth, frequencies, input
     if calibration is not None and not calibration.covers(frequencies):
         sys.stderr.write(f"WARNING: RSSI calibration '{calibration.path}' does not cover all received channels\n")
         calibration = None
+    sys.stdout.flush()
     if calibration is None:
         sys.stderr.write(f"WARNING: no RSSI calibration for SDR '{device_label}' with these settings; "
                          "RSSI values are relative (dBFS).\n"

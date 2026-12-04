@@ -73,11 +73,11 @@ def modulate(bits, carrier_offset=CARRIER_OFFSET, seed=1):
 class baseband_receiver(gr.top_block):
     """The whole baseband receive chain, fed from a vector of samples."""
 
-    def __init__(self, samples):
+    def __init__(self, samples, rssi_offset=0):
         """Build the flow graph."""
         gr.top_block.__init__(self, "baseband_receiver")
         self.source = blocks.vector_source_c(samples.tolist())
-        self.receiver = wisun.baseband_channel_receiver(SAMPLES_PER_SYMBOL)
+        self.receiver = wisun.baseband_channel_receiver(SAMPLES_PER_SYMBOL, rssi_offset=rssi_offset)
         self.sink = blocks.message_debug()
 
         self.connect(self.source, self.receiver)
@@ -213,6 +213,15 @@ class qa_baseband_acquisition(gr_unittest.TestCase):
             self.assertEqual([packet[4:] for packet in tb.packets()], [fec.append_fcs(payload)], msg=f"shift {shift}")
             lengths.append(tb.metadata(0, 'wisun-preamble-length'))
         self.assertGreaterEqual(min(lengths), 40, msg=f"preamble lengths {lengths}")
+
+    def test_006_packet_rssi_includes_the_offset(self):
+        """The packet RSSI is the burst's level, 0 dBFS here, plus the RSSI offset of a calibration."""
+        bits = frame_bits(fec.append_fcs(bytes(range(20))), preamble_octets=8)
+        for offset in (0, -57.5):
+            tb = baseband_receiver(modulate(bits), rssi_offset=offset)
+            tb.run()
+            self.assertEqual(len(tb.packets()), 1)
+            self.assertAlmostEqual(tb.metadata(0, 'packet-rssi'), offset, delta=0.1)
 
 
 if __name__ == '__main__':

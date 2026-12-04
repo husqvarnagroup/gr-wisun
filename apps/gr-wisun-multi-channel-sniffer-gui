@@ -23,10 +23,13 @@ from gnuradio.wisun.cli import (
     build_configuration,
     ensure_fifo,
     handle_list_arguments,
+    open_output,
     parse_channels,
+    rssi_calibration,
 )
 from gnuradio.wisun.iq_recorder_c import iq_recorder_c
 from gnuradio.wisun.multi_channel_sniffer import MultiChannelSniffer
+from gnuradio.wisun.sdr import device_identity
 from PyQt5 import Qt, QtCore
 
 FFT_SIZE = 4096
@@ -40,10 +43,10 @@ class GuiMultiChannelSniffer(MultiChannelSniffer, Qt.QWidget):
     The signal processing is exactly MultiChannelSniffer's; everything here is the GUI.
     """
 
-    def __init__(self, device_string, gain, dest_file, wisun_config, update_rate, oversampling,
+    def __init__(self, device_string, gain, wisun_config, update_rate, oversampling,
                  record_buffer_s=0):
         """Build the flow graph and the GUI for the given configuration."""
-        MultiChannelSniffer.__init__(self, device_string, gain, dest_file, wisun_config,
+        MultiChannelSniffer.__init__(self, device_string, gain, wisun_config,
                                      oversampling=oversampling,
                                      name="Multi-Channel Wi-SUN FSK Sniffer", catch_exceptions=True)
 
@@ -133,8 +136,10 @@ class GuiMultiChannelSniffer(MultiChannelSniffer, Qt.QWidget):
         event.accept()
 
     def set_gain(self, gain):
-        """Set the receiver gain, called by the GUI slider."""
+        """Set the receiver gain, called by the GUI slider; the RSSI offsets follow it."""
         self.osmosdr_source.set_gain(gain, 0)
+        if self.rssi_correction is not None:
+            self.set_rssi_correction(self.rssi_correction)
 
     def default_recording_name(self):
         """Return a file name in the current directory describing time, receiver and Wi-SUN mode."""
@@ -189,9 +194,13 @@ def main():
                                  allowed_channels=parse_channels(args.channels),
                                  mask_channels_only=args.mask_channels_only)
 
+    sdr_label = device_identity(args.device)
     qapp = Qt.QApplication(sys.argv)
-    sniffer = GuiMultiChannelSniffer(args.device, args.gain, args.dest_file, config, args.update_rate,
+    sniffer = GuiMultiChannelSniffer(args.device, args.gain, config, args.update_rate,
                                      args.oversampling, args.record_buffer_s)
+    sniffer.set_rssi_correction(rssi_calibration(sdr_label, sniffer.settings, sniffer.osmosdr_source,
+                                                 sniffer.channel_frequencies.values(), args, "multi-channel"))
+    open_output(sniffer.file_sink, args.dest_file)
 
     # not cli.run_until_interrupted: this one has to leave the Qt event loop rather than
     # exit, so that closeEvent runs and the window geometry is saved
