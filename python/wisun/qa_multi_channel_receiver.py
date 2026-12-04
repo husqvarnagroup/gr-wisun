@@ -91,6 +91,19 @@ class qa_multi_channel_receiver(gr_unittest.TestCase):
         receiver.set_rssi_offsets({0: -20.0, 3: -23.0})
         self.assertEqual(offsets, {0: -20.0, 1: 0, 3: -23.0})
 
+    def test_007_frequency_offset_settings_reach_every_channel_receiver(self):
+        """The ppm correction and the warning threshold apply to all channels."""
+        receiver = build(oversampling=1, channels=(0, 1, 3))
+        calls = []
+        for channel, channel_receiver in receiver.channel_receivers.items():
+            channel_receiver.set_ppm_correction = lambda ppm, channel=channel: calls.append(("corr", channel, ppm))
+            channel_receiver.set_max_frequency_offset_ppm = \
+                lambda ppm, channel=channel: calls.append(("max", channel, ppm))
+        receiver.set_ppm_correction(0.4)
+        receiver.set_max_frequency_offset_ppm(10)
+        self.assertEqual(sorted(calls), sorted([("corr", c, 0.4) for c in (0, 1, 3)] +
+                                               [("max", c, 10) for c in (0, 1, 3)]))
+
 
 if __name__ == '__main__':
     gr_unittest.run(qa_multi_channel_receiver)
