@@ -5,6 +5,7 @@
 
 """Sniffer application to receive a multiple Wi-SUN channels for packet analysis with Wireshark."""
 
+import os
 from argparse import ArgumentDefaultsHelpFormatter, ArgumentParser
 from collections import OrderedDict
 
@@ -17,21 +18,23 @@ from gnuradio.wisun.cli import (
     add_receiver_arguments,
     ensure_fifo,
     handle_list_arguments,
+    open_output,
     parse_modes,
+    rssi_calibration,
     run_until_interrupted,
 )
 from gnuradio.wisun.parameters import (
     SUN_FSK_CHANNEL_PAGE,
     WISUN_FREQUENCY_BAND_802154_MAPPING,
 )
-from gnuradio.wisun.sdr import SdrSettings, open_source
+from gnuradio.wisun.sdr import SdrSettings, device_identity, open_source
 from gnuradio.wisun.util import tabular_pretty_print
 
 
 class GrWisunMultiModeMultiChannelSniffer(gr.top_block):
     """Multi-mode multi-channel sniffer main class."""
 
-    def __init__(self, device_string, gain, sample_rate, center_frequency, dest_file, wisun_configs,
+    def __init__(self, device_string, gain, sample_rate, center_frequency, wisun_configs,
                  oversampling):
         """Build one multi-channel receiver per Wi-SUN mode."""
         gr.top_block.__init__(self)
@@ -39,13 +42,19 @@ class GrWisunMultiModeMultiChannelSniffer(gr.top_block):
         ##################################################
         # Blocks
         ##################################################
-        osmosdr_source = open_source(device_string, SdrSettings(center_frequency, sample_rate), gain)
+        # kept for the RSSI calibration
+        self.settings = SdrSettings(center_frequency, sample_rate)
+        self.osmosdr_source = osmosdr_source = open_source(device_string, self.settings, gain)
+        # (receiver, channel frequencies by Wi-SUN channel) per mode; channel numbers repeat across modes
+        self.receivers = []
 
         # one pcapng header block after all receivers, so that the stream has one section
         # header and interface description, ahead of every packet
         add_pcapng_header = wisun.pdu_add_pcapng_header(True, True, True)
         pdu_to_tagged_stream = pdu.pdu_to_tagged_stream(gr.types.byte_t, 'packet_len')
-        file_sink = blocks.file_sink(gr.sizeof_char*1, dest_file, False)
+        # opened on the output file by cli.open_output, once the startup messages are out:
+        # opening a FIFO blocks until it has a reader
+        self.file_sink = file_sink = blocks.file_sink(gr.sizeof_char*1, os.devnull, False)
         file_sink.set_unbuffered(True)
 
         receivers = []
@@ -75,6 +84,8 @@ class GrWisunMultiModeMultiChannelSniffer(gr.top_block):
                                                                   oversampling=oversampling,
                                                                   pcapng=False)
             receivers.append(multi_channel_receiver)
+            self.receivers.append((multi_channel_receiver, {channel: radio_config.channel_frequency(channel)
+                                                            for channel in radio_config.channels}))
 
         ##################################################
         # Connections
@@ -84,6 +95,16 @@ class GrWisunMultiModeMultiChannelSniffer(gr.top_block):
             self.msg_connect((receiver, 'pdus'), (add_pcapng_header, 'pdus'))
         self.msg_connect((add_pcapng_header, 'pdus'), (pdu_to_tagged_stream, 'pdus'))
         self.connect((pdu_to_tagged_stream, 0), (file_sink, 0))
+
+    def channel_frequencies(self):
+        """Return the frequencies of all channels received, in all modes."""
+        return {frequency for _, frequencies in self.receivers for frequency in frequencies.values()}
+
+    def set_rssi_correction(self, correction):
+        """Apply the RSSI offsets of a calibration.RssiCorrection for the gain currently set."""
+        gain = self.osmosdr_source.get_gain(0)
+        for receiver, frequencies in self.receivers:
+            receiver.set_rssi_offsets(correction.offsets(frequencies, gain))
 
 
 def write_flow_graph(sniffer, path):
@@ -121,13 +142,16 @@ def main():
 
     configs = parse_modes(args)
 
+    sdr_label = device_identity(args.device)
     sniffer = GrWisunMultiModeMultiChannelSniffer(args.device,
                                                  args.gain,
                                                  args.sample_rate,
                                                  args.frequency,
-                                                 args.dest_file,
                                                  configs,
                                                  args.oversampling)
+    sniffer.set_rssi_correction(rssi_calibration(sdr_label, sniffer.settings, sniffer.osmosdr_source,
+                                                 sniffer.channel_frequencies(), args, "multi-mode"))
+    open_output(sniffer.file_sink, args.dest_file)
 
     # the flow graph can only be dumped once it is running, so it happens from the callback
     after_start = (None if args.flow_graph_file is None

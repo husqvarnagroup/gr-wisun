@@ -63,6 +63,7 @@ def add_receiver_arguments(parser):
     """Add the SDR and output options every sniffer takes."""
     add_device_argument(parser)
     parser.add_argument('--gain', type=int, default=30, help="SDR hardware RX gain [dB]")
+    add_input_attenuation_argument(parser)
     parser.add_argument('--dest-file', type=str, default="/tmp/gr-wisun-sniffer", help="Output file (FIFO)")
 
 
@@ -207,6 +208,12 @@ def ensure_fifo(path):
         os.mkfifo(path)
 
 
+def open_output(file_sink, path):
+    """Point the file sink of a flow graph at the output file; for a FIFO, wait for its reader."""
+    print(f"Waiting for a reader of '{path}' (e.g. wireshark -k -i {path}) ...", flush=True)
+    file_sink.open(path)
+
+
 def build_configuration(regulatory_domain, channel_plan_id, phy_mode_id, allowed_channels=None,
                         mask_channels_only=False, label=""):
     """Build a Wi-SUN configuration, reporting anything wrong with it and exiting.
@@ -243,6 +250,19 @@ def build_configuration(regulatory_domain, channel_plan_id, phy_mode_id, allowed
     tabular_pretty_print(config.radio_configuration().info())
 
     return config
+
+
+def rssi_calibration(sdr_label, settings, source, frequencies, args, subcommand):
+    """Look up the RSSI calibration for an opened SDR source and report it; return the correction.
+
+    `frequencies` are the channel frequencies received; `subcommand` is that of
+    gr-wisun-rssi-calibration for the sniffer, for the command shown when there is no
+    calibration.
+    """
+    from .calibration import calibration_command, rssi_correction
+
+    return rssi_correction(sdr_label, settings, source.get_bandwidth(0), frequencies, args.input_attenuation,
+                           calibration_command(subcommand, args))
 
 
 def run_until_interrupted(flow_graph, after_start=None):
