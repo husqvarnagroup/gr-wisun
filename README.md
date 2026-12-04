@@ -167,6 +167,10 @@ Packets should now be visible in the GUI and in Wireshark:
 Applications
 ============
 
+All sniffers add the RSSI of each packet. It is in dBm if an RSSI
+calibration for the SDR and its settings is available, and relative
+(dBFS) otherwise; see [RSSI Calibration](#rssi-calibration).
+
 gr-wisun-single-channel-sniffer
 -------------------------------
 
@@ -326,6 +330,153 @@ flow-graph generated for the two-mode example above:
 
 <img src="docs/flowgraphs/multi-mode-sniffer.svg" alt="Multi-Mode Multi-Channel Sniffer Flow-Graph" width="2000"/>
 
+RSSI Calibration
+================
+
+Without calibration, the RSSI of a packet (Wireshark: RSS) is relative:
+the level of its channel in the SDR's samples, in dBFS. A calibration
+measures the SDR's RX gain with a signal generator, which makes it dBm.
+
+- **RX gain** [dB] = tone level in the SDR's samples [dBFS] − level at
+  the SDR input [dBm], measured on a grid of:
+  - **channel frequencies:** every received channel, or
+    `--frequency-steps N` spread evenly; CW at the channel centre, except
+    for the channel at the centre of the sampled band: a quarter channel
+    spacing above it, off the DC spike
+  - **gains:** the SDR's full gain range, spread evenly at most
+    10 dB apart (`--gain-step-db`), or `--gain-steps N`
+- **Interpolation:** linear, in gain and in frequency.
+- **Validity:** one calibration per SDR and SDR settings (centre
+  frequency, sample rate, bandwidth). A sniffer only uses it if every
+  channel it receives lies within the measured frequencies.
+- **SDR identity:** the label from osmosdr's device discovery, which
+  includes the serial number for the common drivers. RTL-SDRs ship with
+  the same serial (`00000001`); set a unique one with
+  `rtl_eeprom -s <serial>` to tell them apart.
+- **Storage:** one CSV file per SDR and settings, with a commented
+  header, in `$XDG_CONFIG_HOME/gr-wisun/calibration/` (default
+  `~/.config/gr-wisun/calibration/`). Recalibrating overwrites it.
+- **Informative only:** signal generator model and the input attenuation
+  used for the measurement.
+
+Input Attenuation
+-----------------
+
+`--input-attenuation` (calibration and sniffers) is the fixed
+attenuation ahead of the SDR input, e.g. an attenuator or cable loss,
+assumed equal at all frequencies and gains:
+
+- the calibration removes it: the stored RX gain is that of the SDR alone
+- the sniffers add their own: RSSI [dBm] = RSSI [dBFS] − RX gain + input
+  attenuation
+
+So a calibration measured with 30 dB attenuation is valid with any other.
+
+Recording a Calibration
+-----------------------
+
+Without a calibration, each sniffer prints the command recording one on
+startup, with a placeholder for the signal generator command. Example
+for the multi-channel sniffers, with the HP 8648C example below:
+
+```bash
+gr-wisun-rssi-calibration multi-channel -r EU -p 33 -t 0 -m 3 \
+    --input-attenuation 30 \
+    --signal-generator examples/signal-generator-hp8648c.py \
+    --signal-generator-connection /dev/ttyUSB0,18 \
+    --signal-generator-model "HP 8648C"
+```
+
+| Subcommand       | Sniffer                                                                |
+| ---------------- | ---------------------------------------------------------------------- |
+| `single-channel` | `gr-wisun-single-channel-sniffer`                                      |
+| `multi-channel`  | `gr-wisun-multi-channel-sniffer`, `gr-wisun-multi-channel-sniffer-gui` |
+| `multi-mode`     | `gr-wisun-multi-mode-multi-channel-sniffer`                            |
+
+Each subcommand takes the options of its sniffer that select the SDR and
+the channels, so that it measures with exactly the sniffer's settings.
+
+| Option              | Default      | Meaning                                      |
+| ------------------- | ------------ | -------------------------------------------- |
+| `--start-level`     | −120 dBm     | level at the SDR input to start at           |
+| `--max-level`       | −40 dBm      | highest level at the SDR input               |
+| `--target-level`    | −20 dBFS     | tone level in the SDR's samples to aim for   |
+| `--frequency-steps` | all channels | channel frequencies to measure               |
+| `--gain-step-db`    | 10 dB        | largest step between the gains measured      |
+| `--gain-steps`      | –            | number of gains, instead of `--gain-step-db` |
+
+The generator amplitude is the level at the SDR input plus
+`--input-attenuation`, and never more than 0 dBm (hard limit, no
+option).
+
+Procedure:
+
+- starts at the highest gain and `--start-level`, then raises the level
+  in steps of at most 10 dB towards the target level; further points
+  start from the RX gain of a neighbouring point
+- aborts, writing nothing, if:
+  - **overload:** the SDR's samples reach about −3 dBFS; it never
+    retries at a lower level
+  - **SNR** stays below 20 dB at the highest level allowed
+  - **linearity check** fails: at each gain, a second measurement
+    10 dB lower has to read 10 ± 0.5 dB lower (causes: analog
+    compression, noise, AGC)
+- switches the generator's RF output off at the end, also after an
+  abort; warns if that fails
+
+Duration: frequencies × gains points, plus one per gain for the
+linearity check, at about 1 s each; printed before the measurement
+starts.
+
+| Example                                  | Points | Duration  |
+| ---------------------------------------- | ------ | --------- |
+| single-channel, RTL-SDR (6 gains)        | 12     | ≈ 12 s    |
+| EU channel plan 33, 35 channels, 8 gains | 288    | ≈ 5 min   |
+| same with `--frequency-steps 9`          | 80     | ≈ 1.5 min |
+
+Signal Generator Command
+------------------------
+
+`--signal-generator` is a command controlling the signal generator:
+
+- called as `COMMAND [--connection CONNECTION] --frequency MHZ
+  --amplitude DBM`; `--connection` only with
+  `--signal-generator-connection`
+- exits with 0 once the CW signal is on, otherwise with an error code;
+  the calibration then aborts and shows the command's error output
+- called as `COMMAND [--connection CONNECTION] --rf-off` at the end:
+  switches the RF output off and exits with 0; otherwise the calibration
+  warns that the output is still on
+- optional: called as `COMMAND [--connection CONNECTION] --model`,
+  prints the generator model and exits with 0; the calibration stores it
+  unless `--signal-generator-model` is given, and falls back to the
+  command name
+
+`examples/signal-generator-hp8648c.py` does this for an HP 8648C through
+a Prologix GPIB-USB controller, with the Python standard library only:
+
+- `--connection PORT[,GPIB_ADDRESS]`, default `/dev/ttyUSB0,18`; the
+  port must not be in use by another program
+- reads every setting back and retries up to 3 times
+- refuses amplitudes above 0 dBm, like the calibration's hard limit
+- `--rf-off` switches the RF output off, reads it back and returns the
+  generator to local control (front panel)
+- `--model` prints the generator's `*IDN?` reply, or `HP 8648C` if it
+  does not answer
+- exit codes: 0 CW signal on (RF output off with `--rf-off`), 2 invalid
+  argument, 3 communication failure, 4 setting not confirmed by the
+  generator
+
+Limits
+------
+
+The calibrated RSSI is only accurate in the receiver's linear range:
+
+- **near the noise floor** it reads high: signal plus noise, +0.4 dB at
+  10 dB SNR, +3 dB at 0 dB SNR
+- **strong signals**, also on other frequencies within the sampled band,
+  can compress the front end and read low
+
 Tips for Practical Use
 ======================
 
@@ -359,6 +510,7 @@ GUI and find the right gain with the slider.
 If the devices are close together (e.g. a setup on a desk with less
 than about 2 m distance), it can help to add a physical attenuator of
 e.g. 20 dB between the SDR RX port and the antenna.
+Pass its value with `--input-attenuation`, for calibrated RSSI values.
 
 CPU Use
 -------
