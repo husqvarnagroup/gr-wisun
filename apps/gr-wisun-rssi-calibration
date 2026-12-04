@@ -12,6 +12,7 @@ external command; see README.md for its interface.
 
 import math
 import shlex
+import statistics
 import subprocess
 import sys
 import time
@@ -151,8 +152,9 @@ class Calibrator:
         self.settings = settings
         self.spacing = spacing
         self.cw_offset = cal.CW_OFFSET_FRACTION * spacing
-        # within the channel, and away from the neighbouring ones' tones and the DC spike
-        self.search_hz = spacing / 8
+        # within the channel, and away from the neighbouring ones' tones: enough for an SDR some
+        # tens of ppm off (+-29 ppm at 868 MHz for 100 kHz spacing); the DC spike is excluded
+        self.search_hz = spacing / 4
         self.max_level = min(args.max_level, cal.MAX_GENERATOR_AMPLITUDE_DBM - args.input_attenuation)
         # a generator command was run, so the RF output may be on
         self.generator_used = False
@@ -345,6 +347,7 @@ def main():
         print("Note: --frequency-steps measures fewer channel frequencies and interpolates in between.")
 
     points = []
+    frequency_offsets = []
     rx_gains = {}
     deviations = {}
     done = 0
@@ -366,6 +369,9 @@ def main():
                 rx_gain = measurement.level - level
                 rx_gains[(i, gain)] = rx_gain
                 points.append(cal.Point(frequency, gain, rx_gain, measurement.snr))
+                tone = calibrator.cw_frequency(frequency)
+                frequency_offsets.append(cal.sdr_frequency_offset(
+                    measurement.frequency, tone - settings.center_frequency, tone))
                 done += 1
                 if i == 0:
                     deviations[gain] = calibrator.check_linearity(frequency, gain, level, measurement)
@@ -400,7 +406,8 @@ def main():
         signal_generator=model,
         input_attenuation=attenuation,
         target_level=args.target_level,
-        linearity_deviation=max(abs(d) for d in deviations.values()))
+        linearity_deviation=max(abs(d) for d in deviations.values()),
+        frequency_offset=statistics.median(frequency_offsets))
     path = calibration.save()
 
     summary = OrderedDict()
@@ -408,6 +415,8 @@ def main():
         values = [p.rx_gain for p in points if p.gain == gain]
         summary[f"Gain {gain:g}\u202fdB"] = (f"RX gain {min(values):.1f} … {max(values):.1f}\u202fdB, "
                                             f"linearity {deviation:+.2f}\u202fdB")
+    summary["SDR frequency offset"] = (f"{calibration.frequency_offset:+.3f}\u202fppm (spread "
+                                       f"{max(frequency_offsets) - min(frequency_offsets):.3f}\u202fppm)")
     tabular_pretty_print(summary)
     print(f"Calibration written to {path}")
 

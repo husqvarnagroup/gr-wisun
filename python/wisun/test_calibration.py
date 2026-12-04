@@ -23,7 +23,8 @@ def make_calibration(**kwargs):
               for f in (865e6, 868e6) for g in (0.0, 10.0, 20.0)]
     defaults = {"device_label": LABEL, "settings": SETTINGS, "actual_bandwidth": 0, "points": points,
                 "device_string": "rtl=0", "created": "2026-12-04T10:00:00+01:00", "cw_offset": 50_000,
-                "signal_generator": "HP 8648C", "input_attenuation": 20, "linearity_deviation": 0.12}
+                "signal_generator": "HP 8648C", "input_attenuation": 20, "linearity_deviation": 0.12,
+                "frequency_offset": -0.4}
     defaults.update(kwargs)
     return cal.Calibration(**defaults)
 
@@ -102,9 +103,25 @@ def test_file_round_trip():
     assert text.startswith("# gr-wisun RSSI calibration\n")
     assert "# device label: Realtek RTL2838UHIDIR SN: 00000001\n" in text
     assert "# signal generator: HP 8648C\n" in text
+    assert "# SDR frequency offset [ppm]: -0.400\n" in text
     assert "\nchannel_frequency_hz,gain_db,rx_gain_db,snr_db\n865000000,0,-31.00,40.0\n" in text
     back = cal.Calibration.read(io.StringIO(text))
     assert back == c
+
+
+def test_frequency_offset_is_optional():
+    """A calibration without the SDR frequency offset has none, and writes none."""
+    stream = io.StringIO()
+    make_calibration(frequency_offset=None).write(stream)
+    assert "frequency offset" not in stream.getvalue()
+    assert cal.Calibration.read(io.StringIO(stream.getvalue())).frequency_offset is None
+
+
+def test_sdr_frequency_offset():
+    """An SDR running high puts the tone low; its offset is in ppm of the tone frequency."""
+    # tone expected 100 kHz above the centre, found 868 Hz lower: the SDR runs 1 ppm high
+    assert cal.sdr_frequency_offset(100_000 - 868, 100_000, 868e6) == pytest.approx(1)
+    assert cal.sdr_frequency_offset(100_000 + 434, 100_000, 868e6) == pytest.approx(-0.5)
 
 
 def test_read_rejects_other_files():

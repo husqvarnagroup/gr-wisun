@@ -120,6 +120,8 @@ class Calibration:
     created: str = ""
     # of the tone measuring the channel at the centre of the sampled band; see cw_frequency
     cw_offset: float = 0
+    # frequency offset of the SDR [ppm] against the signal generator; see sdr_frequency_offset
+    frequency_offset: float | None = None
     # informative only: the RX gain does not depend on them
     signal_generator: str = ""
     input_attenuation: float = 0
@@ -182,6 +184,10 @@ class Calibration:
             ("IF gain [dB]", "0"),
             ("BB gain [dB]", "0"),
             ("CW offset at the centre [Hz]", f"{self.cw_offset:.0f}"),
+        ]
+        if self.frequency_offset is not None:
+            entries.append(("SDR frequency offset [ppm]", f"{self.frequency_offset:+.3f}"))
+        entries += [
             (None, "informative only (the RX gain does not depend on these):"),
             ("signal generator", self.signal_generator),
             ("input attenuation [dB]", f"{self.input_attenuation:g}"),
@@ -231,6 +237,7 @@ class Calibration:
             points = [Point(float(row["channel_frequency_hz"]), float(row["gain_db"]), float(row["rx_gain_db"]),
                             float(row["snr_db"])) for row in reader]
             linearity = header.get("linearity max deviation [dB]")
+            frequency_offset = header.get("SDR frequency offset [ppm]")
             return cls(device_label=header["device label"],
                        settings=SdrSettings(float(header["center frequency [Hz]"]),
                                             float(header["sample rate [Hz]"]),
@@ -240,6 +247,7 @@ class Calibration:
                        device_string=header.get("device string", ""),
                        created=header.get("created", ""),
                        cw_offset=float(header.get("CW offset at the centre [Hz]", 0)),
+                       frequency_offset=None if frequency_offset is None else float(frequency_offset),
                        signal_generator=header.get("signal generator", ""),
                        input_attenuation=float(header.get("input attenuation [dB]", 0)),
                        target_level=float(header.get("target level [dBFS]", DEFAULT_TARGET_LEVEL_DBFS)),
@@ -353,7 +361,7 @@ class ToneMeasurement:
 
     level: float      # dBFS, mean |x|^2 as rssi_tag_cc computes it
     snr: float        # dB, tone against the noise in the same bins
-    frequency: float  # Hz, offset of the peak from the centre frequency
+    frequency: float  # Hz, offset of the tone from the centre frequency, interpolated between bins
     peak: float       # largest I or Q magnitude, full scale 1
 
     def overloaded(self) -> bool:
@@ -389,12 +397,28 @@ def measure_tone(samples, sample_rate, offset_hz, search_hz) -> ToneMeasurement:
         raise ValueError("no FFT bins within the search range")
     peak_bin = candidates[np.argmax(power[candidates])]
     tone = np.sum(power[(peak_bin + np.arange(-TONE_BINS, TONE_BINS + 1)) % n])
+    # parabola through the log power of the peak and its neighbours: the Blackman-Harris main
+    # lobe is close to a Gaussian, whose logarithm is one
+    below, at, above = np.log(np.maximum(power[[(peak_bin - 1) % n, peak_bin, (peak_bin + 1) % n]], 1e-300))
+    curvature = below - 2 * at + above
+    shift = 0.5 * (below - above) / curvature if curvature < 0 else 0
     # median of an exponential distribution is ln 2 times its mean
     noise = np.median(power) / math.log(2) * (2 * TONE_BINS + 1)
     return ToneMeasurement(level=10 * math.log10(max(tone, 1e-30)),
                            snr=10 * math.log10(max(tone, 1e-30) / max(noise, 1e-30)),
-                           frequency=float(frequencies[peak_bin]),
+                           frequency=float(frequencies[peak_bin] + shift * sample_rate / n),
                            peak=float(max(np.max(np.abs(x.real)), np.max(np.abs(x.imag)))))
+
+
+def sdr_frequency_offset(measured_offset, expected_offset, tone_frequency) -> float:
+    """Return the frequency offset [ppm] of the SDR from where a tone of the generator lands.
+
+    An SDR whose oscillator runs e ppm high puts a tone e ppm of its frequency lower; with
+    the sample clock from the same oscillator, as usual, that holds for the tone frequency
+    as a whole. A packet's frequency offset, measured against the SDR, is corrected by
+    adding this.
+    """
+    return -(measured_offset - expected_offset) / tone_frequency * 1e6
 
 
 def calibration_command(subcommand, args) -> str:

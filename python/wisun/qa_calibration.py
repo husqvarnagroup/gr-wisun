@@ -80,6 +80,13 @@ class qa_calibration(gr_unittest.TestCase):
         self.assertFalse(measure_tone(tone(50_000, -6), SAMPLE_RATE, 50_000, 10_000).overloaded())
         self.assertTrue(measure_tone(tone(50_000, -2), SAMPLE_RATE, 50_000, 10_000).overloaded())
 
+    def test_007_frequency_between_bins(self):
+        """The tone frequency is interpolated between bins to well within a bin (37 Hz here)."""
+        bin_width = SAMPLE_RATE / N
+        for frequency in (50_000, 50_000 + bin_width * 0.25, 50_000 + bin_width / 2, -321_123.4):
+            m = measure_tone(tone(frequency, -30, noise_dbfs=-60), SAMPLE_RATE, frequency, 10_000)
+            self.assertAlmostEqual(m.frequency, frequency, delta=bin_width / 20)
+
 
 if __name__ == '__main__':
     gr_unittest.run(qa_calibration)
