@@ -27,12 +27,25 @@ private:
     uint64_t d_current_packet_absolute_offset;
     double d_packet_rssi;
     int16_t d_channel;
+    /* frequency offset of the current burst, as far as one has been seen in it */
+    bool d_frequency_offset_valid;
+    double d_frequency_offset_ppm;
+    /* the frequency offset is still to be added to the packet that has just started */
+    bool d_frequency_offset_pending;
+    double d_max_frequency_offset_ppm;
+
+    /*! \brief Follow the frequency offset of the burst through discarded input. */
+    void track_frequency_offset(uint64_t start, uint64_t end);
 
 public:
     packet_data_gate_bb_impl(const std::string length_tag);
     ~packet_data_gate_bb_impl();
 
     void set_channel(int16_t channel) override { d_channel = channel; }
+    void set_max_frequency_offset_ppm(double max_frequency_offset_ppm) override
+    {
+        d_max_frequency_offset_ppm = max_frequency_offset_ppm;
+    }
 
     // Where all the action really happens
     void forecast(int noutput_items, gr_vector_int& ninput_items_required) override;

@@ -7,6 +7,10 @@
 
 """Unit tests for packet_data_gate_bb block."""
 
+import ctypes
+import os
+import tempfile
+
 import pmt
 from gnuradio import blocks, gr, gr_unittest
 
@@ -222,6 +226,60 @@ class qa_packet_data_gate_bb(gr_unittest.TestCase):
                      if pmt.symbol_to_string(tag.key) == "packet-truncated"]
         self.assertEqual(truncated, [(15, 15)])
 
+
+    def run_two_bursts(self, blk, frequency_offset=12.5):
+        """Run two bursts, each with a 1-octet packet; only the first has a frequency offset tag.
+
+        Return the output tags and what the block logged.
+        """
+        src = blocks.vector_source_b([0, 1] * 20,
+                                     tags=(make_tag("squelch_sob", True, 0),
+                                           make_tag("frequency-offset-ppm", frequency_offset, 1),
+                                           make_tag("wisun-packet", 1, 2),
+                                           make_tag("squelch_sob", True, 20),
+                                           make_tag("wisun-packet", 1, 30)))
+        dst = blocks.vector_sink_b()
+        self.tb.connect(src, blk, dst)
+        # the logger writes to stdout or stderr, as configured, through C stdio
+        libc = ctypes.CDLL(None)
+        with tempfile.TemporaryFile() as log:
+            saved = [os.dup(fd) for fd in (1, 2)]
+            for fd in (1, 2):
+                os.dup2(log.fileno(), fd)
+            try:
+                self.tb.run()
+            finally:
+                libc.fflush(None)
+                for fd, copy in zip((1, 2), saved, strict=True):
+                    os.dup2(copy, fd)
+                    os.close(copy)
+            log.seek(0)
+            logged = log.read().decode()
+        return dst.tags(), logged
+
+    def test_008_frequency_offset_of_the_burst(self):
+        """A packet gets the frequency offset of its burst; a packet in a burst without one, none."""
+        tags, _ = self.run_two_bursts(packet_data_gate_bb("wisun-packet"))
+        offsets = [(t.offset, pmt.to_double(t.value)) for t in tags if str(t.key) == "packet-frequency-offset-ppm"]
+        self.assertEqual(offsets, [(0, 12.5)])
+
+    def test_009_frequency_offset_warning(self):
+        """A packet beyond the maximum frequency offset is reported; none is without a maximum or below it."""
+        blk = packet_data_gate_bb("wisun-packet")
+        blk.set_channel(5)
+        blk.set_max_frequency_offset_ppm(10)
+        _, logged = self.run_two_bursts(blk, frequency_offset=-12.5)
+        self.assertIn("packet with frequency offset -12.5 ppm (channel: 5)", logged)
+
+        self.tb = gr.top_block()
+        blk = packet_data_gate_bb("wisun-packet")
+        blk.set_max_frequency_offset_ppm(20)
+        _, logged = self.run_two_bursts(blk, frequency_offset=-12.5)
+        self.assertNotIn("frequency offset", logged)
+
+        self.tb = gr.top_block()
+        _, logged = self.run_two_bursts(packet_data_gate_bb("wisun-packet"), frequency_offset=-12.5)
+        self.assertNotIn("frequency offset", logged)
 
 
 if __name__ == '__main__':
