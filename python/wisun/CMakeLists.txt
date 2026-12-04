@@ -65,3 +65,4 @@ GR_ADD_TEST(qa_clipping_detector_c ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_D
 GR_ADD_TEST(qa_pdu_duplicate_monitor ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/qa_pdu_duplicate_monitor.py)
 GR_ADD_TEST(qa_preamble_timing_estimator_ff ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/qa_preamble_timing_estimator_ff.py)
 GR_ADD_TEST(qa_iq_recorder_c ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/qa_iq_recorder_c.py)
+GR_ADD_TEST(qa_receiver_gain ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/qa_receiver_gain.py)

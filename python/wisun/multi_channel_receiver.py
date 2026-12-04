@@ -27,14 +27,32 @@ from gnuradio.wisun.util import frequency_to_wisun_channel, pfb_channel_to_frequ
 # unaffected; its taps are designed at the input rate either way.
 DEFAULT_OVERSAMPLING = 2
 
+# channelizer filter passband edge and transition width, as fractions of the channel spacing
+CHANNELIZER_FILTER_BANDWIDTH = 0.4
+CHANNELIZER_FILTER_TRANSITION = 0.1
+
+
+def channelizer_taps(sample_rate, channel_spacing):
+    """Return the prototype filter taps of the channelizer.
+
+    Unity gain in the passband, which the channelizer keeps for every channel and
+    oversampling: the RSSI calibration is measured on the SDR's samples and relies on the
+    channel keeping a signal's level.
+    """
+    return firdes.low_pass(1, sample_rate, CHANNELIZER_FILTER_BANDWIDTH * channel_spacing,
+                           CHANNELIZER_FILTER_TRANSITION * channel_spacing, window.WIN_HAMMING, 6.76)
+
 
 class multi_channel_receiver(gr.hier_block2):
     """Block to receive Wi-SUN packets from multiple channels using polyphase channelizer."""
 
     def __init__(self, sample_rate, center_frequency, channel_0_frequency, channel_spacing, symbol_rate, channels,
                  fec=False, metadata=None, channels_outside_mask=None, oversampling=DEFAULT_OVERSAMPLING,
-                 pcapng=True):
+                 pcapng=True, rssi_offsets=None):
         """Initialize block.
+
+        `rssi_offsets` maps Wi-SUN channels to the offset [dB] added to their RSSI values;
+        channels it does not list get none. See `set_rssi_offsets`.
 
         `oversampling` multiplies the samples per symbol the channel receivers work at; see
         DEFAULT_OVERSAMPLING for why it is not 1. The channelizer requires it to divide the
@@ -55,6 +73,8 @@ class multi_channel_receiver(gr.hier_block2):
         channels_outside_mask = set() if channels_outside_mask is None else set(channels_outside_mask)
         if metadata is None:
             metadata = {}
+        if rssi_offsets is None:
+            rssi_offsets = {}
 
         ##################################################
         # Checks
@@ -78,8 +98,8 @@ class multi_channel_receiver(gr.hier_block2):
         # oversampling is for
         self.oversampling = oversampling
         self.samples_per_symbol = samples_per_symbol
-        filter_bandwidth = channel_spacing / 2 * 0.8
-        filter_transition = channel_spacing / 2 * 0.2
+        filter_bandwidth = CHANNELIZER_FILTER_BANDWIDTH * channel_spacing
+        filter_transition = CHANNELIZER_FILTER_TRANSITION * channel_spacing
         tabular_pretty_print(OrderedDict([
             ("Number of PFB channels", f"{n_channels}"),
             ("Active channels", f"{n_active_channels}"),
@@ -94,13 +114,7 @@ class multi_channel_receiver(gr.hier_block2):
         ##################################################
         pfb_channelizer = pfb.channelizer_ccf(
             numchans=n_channels,
-            taps=firdes.low_pass(
-                1,
-                sample_rate,
-                filter_bandwidth,
-                filter_transition,
-                window.WIN_HAMMING,
-                6.76),
+            taps=channelizer_taps(sample_rate, channel_spacing),
             oversample_rate=oversampling,
             atten=100
         )
@@ -125,7 +139,8 @@ class multi_channel_receiver(gr.hier_block2):
             self.pcapng_header = None
             output = self
 
-        covered_channels = set()
+        # kept to set their RSSI offsets later, by Wi-SUN channel
+        self.channel_receivers = {}
         for pfb_channel in range(n_channels):
             channel_frequency = pfb_channel_to_frequency(pfb_channel, n_channels, center_frequency, channel_spacing)
             wisun_channel = frequency_to_wisun_channel(channel_frequency, channel_0_frequency, channel_spacing)
@@ -143,14 +158,15 @@ class multi_channel_receiver(gr.hier_block2):
                           if wisun_channel in channels_outside_mask else "")
                        if in_use else "not active -> connecting to null sink"))
             if in_use:
-                covered_channels.add(wisun_channel)
                 metadata["packet-channel-number"] = wisun_channel
                 baseband_channel_receiver = wisun.baseband_channel_receiver(
                     samples_per_symbol,
                     fec=fec,
                     gated_power_squelch=True,
                     metadata=metadata,
-                    outside_channel_mask=wisun_channel in channels_outside_mask)
+                    outside_channel_mask=wisun_channel in channels_outside_mask,
+                    rssi_offset=rssi_offsets.get(wisun_channel, 0))
+                self.channel_receivers[wisun_channel] = baseband_channel_receiver
                 self.connect((pfb_channelizer, pfb_channel), (baseband_channel_receiver, 0))
                 self.msg_connect((baseband_channel_receiver, 'pdus'), (output, 'pdus'))
                 self.msg_connect((baseband_channel_receiver, 'pdus'),
@@ -160,5 +176,11 @@ class multi_channel_receiver(gr.hier_block2):
                 self.connect((pfb_channelizer, pfb_channel), null_sink)
 
         # make sure all channels are covered
+        covered_channels = set(self.channel_receivers)
         assert channels == covered_channels, \
             f"the following active channels are not covered: {channels - covered_channels}"
+
+    def set_rssi_offsets(self, rssi_offsets):
+        """Set the offsets [dB] added to the RSSI values, as a dict by Wi-SUN channel."""
+        for channel, receiver in self.channel_receivers.items():
+            receiver.set_rssi_offset(rssi_offsets.get(channel, 0))
