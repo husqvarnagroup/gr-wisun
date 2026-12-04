@@ -1,0 +1,416 @@
+#!/usr/bin/env python3
+#
+# Copyright (c) 2026 Gardena GmbH
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""Measure the RX gain of an SDR with a signal generator, for calibrated RSSI values in the sniffers.
+
+Takes the options of the sniffer to calibrate for (one subcommand each), so that it measures
+with exactly the SDR settings that sniffer will use. The signal generator is controlled by an
+external command; see README.md for its interface.
+"""
+
+import math
+import shlex
+import subprocess
+import sys
+import time
+from argparse import ArgumentDefaultsHelpFormatter, ArgumentParser
+from collections import OrderedDict
+from datetime import datetime
+from pathlib import Path
+
+from gnuradio import blocks, gr
+from gnuradio.wisun import calibration as cal
+from gnuradio.wisun.cli import (
+    add_channel_argument,
+    add_channel_mask_argument,
+    add_channels_argument,
+    add_device_argument,
+    add_input_attenuation_argument,
+    add_mode_arguments,
+    add_multi_mode_arguments,
+    build_configuration,
+    parse_channels,
+    parse_modes,
+)
+from gnuradio.wisun.sdr import SdrSettings, device_identity, multi_channel_layout, open_source, single_channel_settings
+from gnuradio.wisun.util import tabular_pretty_print
+
+CAPTURE_SAMPLES = 1 << 16
+# wait after changing the generator or the gain, for it to settle and samples in flight to drain
+SETTLE_S = 0.25
+GENERATOR_TIMEOUT_S = 10
+# two consecutive captures have to agree this well, else the signal was still changing
+STABLE_DB = 1
+CAPTURE_ATTEMPTS = 3
+
+
+def parse_arguments():
+    """Parse the command line: a subcommand per sniffer, each with the sniffer's options."""
+    parser = ArgumentParser(description="Measure the RX gain of an SDR for calibrated RSSI values.",
+                            formatter_class=ArgumentDefaultsHelpFormatter)
+    subparsers = parser.add_subparsers(dest="subcommand", required=True,
+                                       help="sniffer to calibrate for; takes that sniffer's options")
+    single = subparsers.add_parser("single-channel", formatter_class=ArgumentDefaultsHelpFormatter,
+                                   help="gr-wisun-single-channel-sniffer")
+    add_mode_arguments(single)
+    add_channel_argument(single)
+    multi = subparsers.add_parser("multi-channel", formatter_class=ArgumentDefaultsHelpFormatter,
+                                  help="gr-wisun-multi-channel-sniffer and gr-wisun-multi-channel-sniffer-gui")
+    add_mode_arguments(multi)
+    add_channels_argument(multi)
+    multi_mode = subparsers.add_parser("multi-mode", formatter_class=ArgumentDefaultsHelpFormatter,
+                                       help="gr-wisun-multi-mode-multi-channel-sniffer")
+    add_multi_mode_arguments(multi_mode)
+    for subparser in (single, multi, multi_mode):
+        add_channel_mask_argument(subparser)
+        add_device_argument(subparser)
+        add_input_attenuation_argument(subparser)
+        subparser.add_argument('--signal-generator', type=str, required=True,
+                               help="Command setting the signal generator; called with --frequency [MHz] and "
+                                    "--amplitude [dBm] appended, has to exit with 0 once the CW signal is on; "
+                                    "called with --rf-off at the end")
+        subparser.add_argument('--signal-generator-connection', type=str, default=None,
+                               help="Passed to the signal generator command as --connection")
+        subparser.add_argument('--signal-generator-model', type=str, default=None,
+                               help="Signal generator model, stored for information (default: what the command "
+                                    "reports with --model, else the command name)")
+        subparser.add_argument('--frequency-steps', type=int, default=None,
+                               help="Number of channel frequencies to measure, spread evenly (default: all)")
+        gain_grid = subparser.add_mutually_exclusive_group()
+        gain_grid.add_argument('--gain-step-db', type=float, default=cal.DEFAULT_GAIN_STEP_DB,
+                               help="Largest step between the gains measured [dB]; spread evenly over the full "
+                                    "gain range")
+        gain_grid.add_argument('--gain-steps', type=int, default=None,
+                               help="Number of gains to measure, spread evenly over the full gain range")
+        subparser.add_argument('--start-level', type=float, default=-120,
+                               help="Level at the SDR input [dBm] to start at; the generator amplitude is this "
+                                    "plus --input-attenuation")
+        subparser.add_argument('--max-level', type=float, default=-40,
+                               help="Highest level at the SDR input [dBm]; the generator amplitude is this plus "
+                                    "--input-attenuation, and never more than "
+                                    f"{cal.MAX_GENERATOR_AMPLITUDE_DBM}\u202fdBm")
+        subparser.add_argument('--target-level', type=float, default=cal.DEFAULT_TARGET_LEVEL_DBFS,
+                               help="Level of the tone in the SDR's samples to aim for [dBFS]")
+    return parser.parse_args()
+
+
+def calibration_plan(args):
+    """Return SDR settings, channel frequencies to measure and channel spacing, for the subcommand."""
+    if args.subcommand == "multi-mode":
+        configs = parse_modes(args)
+        settings = SdrSettings(args.frequency, args.sample_rate)
+    else:
+        channels = [args.channel] if args.subcommand == "single-channel" else parse_channels(args.channels)
+        config = build_configuration(regulatory_domain=args.regulatory_domain,
+                                     channel_plan_id=args.channel_plan,
+                                     phy_mode_id=(args.phy_type << 4) + args.phy_mode,
+                                     allowed_channels=channels,
+                                     mask_channels_only=args.mask_channels_only)
+        configs = [config]
+        radio_config = config.radio_configuration()
+        settings = (single_channel_settings(radio_config) if args.subcommand == "single-channel"
+                    else multi_channel_layout(radio_config).settings)
+    frequencies = set()
+    for config in configs:
+        radio_config = config.radio_configuration()
+        frequencies.update(radio_config.channel_frequency(channel) for channel in radio_config.channels)
+    spacing = min(config.radio_configuration().channel_spacing for config in configs)
+    return settings, sorted(frequencies), spacing
+
+
+def generator_command(args, *arguments):
+    """Return the signal generator command line with the given arguments."""
+    command = shlex.split(args.signal_generator)
+    if args.signal_generator_connection is not None:
+        command += ["--connection", args.signal_generator_connection]
+    return command + list(arguments)
+
+
+def generator_model(args):
+    """Return the signal generator model: as given, as the command reports it with --model, or the command name."""
+    if args.signal_generator_model:
+        return args.signal_generator_model
+    try:
+        result = subprocess.run(generator_command(args, "--model"), capture_output=True, text=True,
+                                timeout=GENERATOR_TIMEOUT_S, check=False)
+        if result.returncode == 0 and result.stdout.strip():
+            return result.stdout.strip().splitlines()[0]
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return Path(shlex.split(args.signal_generator)[0]).name
+
+
+class Calibrator:
+    """Runs the measurement: SDR flow graph, signal generator, level stepping and checks."""
+
+    def __init__(self, args, settings, spacing):
+        """Open the SDR and start capturing (into nothing, until asked for samples)."""
+        self.args = args
+        self.settings = settings
+        self.spacing = spacing
+        self.cw_offset = cal.CW_OFFSET_FRACTION * spacing
+        # within the channel, and away from the neighbouring ones' tones and the DC spike
+        self.search_hz = spacing / 8
+        self.max_level = min(args.max_level, cal.MAX_GENERATOR_AMPLITUDE_DBM - args.input_attenuation)
+        # a generator command was run, so the RF output may be on
+        self.generator_used = False
+        self.last_generator = None
+        self.source = open_source(args.device, settings, 0)
+        self.top_block = gr.top_block()
+        self.valve = blocks.copy(gr.sizeof_gr_complex)
+        self.valve.set_enabled(False)
+        self.sink = blocks.vector_sink_c()
+        self.top_block.connect(self.source, self.valve, self.sink)
+        self.top_block.start()
+
+    def stop(self):
+        """Stop the flow graph."""
+        self.top_block.stop()
+        self.top_block.wait()
+
+    def set_gain(self, gain):
+        """Set the SDR gain; return the gain actually set."""
+        return self.source.set_gain(gain, 0)
+
+    def cw_frequency(self, channel_frequency):
+        """Return the frequency of the tone measuring a channel."""
+        return cal.cw_frequency(channel_frequency, self.settings.center_frequency, self.spacing)
+
+    def set_generator(self, channel_frequency, level):
+        """Set the generator to the tone for a channel, at a level at the SDR input [dBm]."""
+        amplitude = cal.generator_amplitude(level, self.args.input_attenuation)
+        frequency = self.cw_frequency(channel_frequency)
+        self.generator_used = True
+        command = generator_command(self.args, "--frequency", f"{frequency / 1e6:.6f}", "--amplitude",
+                                    f"{amplitude:.1f}")
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=GENERATOR_TIMEOUT_S, check=False)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise cal.CalibrationError(f"signal generator command failed: {e}") from e
+        if result.returncode != 0:
+            raise cal.CalibrationError(f"signal generator command failed (exit code {result.returncode}): "
+                                       f"{' '.join(command)}\n{result.stderr.strip()}")
+        self.last_generator = (frequency, amplitude)
+
+    def capture(self, channel_frequency):
+        """Measure the tone of a channel, once the reading is stable."""
+        offset = self.cw_frequency(channel_frequency) - self.settings.center_frequency
+        for _ in range(CAPTURE_ATTEMPTS):
+            time.sleep(SETTLE_S)
+            self.sink.reset()
+            self.valve.set_enabled(True)
+            deadline = time.monotonic() + 5
+            while len(self.sink.data()) < 2 * CAPTURE_SAMPLES:
+                if time.monotonic() > deadline:
+                    raise cal.CalibrationError("no samples from the SDR")
+                time.sleep(0.01)
+            self.valve.set_enabled(False)
+            samples = self.sink.data()
+            self.sink.reset()
+            first = cal.measure_tone(samples[:CAPTURE_SAMPLES], self.settings.sample_rate, offset, self.search_hz)
+            second = cal.measure_tone(samples[CAPTURE_SAMPLES:2 * CAPTURE_SAMPLES], self.settings.sample_rate,
+                                      offset, self.search_hz)
+            if abs(first.level - second.level) <= STABLE_DB or max(first.snr, second.snr) < cal.MIN_SNR_DB:
+                return second
+        raise cal.CalibrationError(f"reading not stable at {channel_frequency / 1e6:.3f}\u202fMHz: "
+                                   f"{first.level:.1f}\u202fdBFS, then {second.level:.1f}\u202fdBFS")
+
+    def rf_off(self):
+        """Switch the generator's RF output off; report whether that worked."""
+        command = generator_command(self.args, "--rf-off")
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=GENERATOR_TIMEOUT_S, check=False)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            error = str(e)
+        else:
+            if result.returncode == 0:
+                print("Signal generator RF output switched off.")
+                return
+            error = f"exit code {result.returncode}: {result.stderr.strip()}"
+        sys.stderr.write(f"WARNING: could not switch the signal generator's RF output off ({error}).\n")
+        if self.last_generator is not None:
+            frequency, amplitude = self.last_generator
+            sys.stderr.write(f"         It is still on at {frequency / 1e6:.6f}\u202fMHz, {amplitude:.1f}\u202fdBm.\n")
+
+    def check_overload(self, channel_frequency, gain, level, measurement):
+        """Abort if the SDR is close to clipping; never retry at a lower level."""
+        if measurement.overloaded():
+            amplitude = level + self.args.input_attenuation
+            raise cal.CalibrationError(
+                "signal too strong for the SDR (peak "
+                f"{20 * math.log10(measurement.peak):.1f}\u202fdBFS) at gain {gain:.1f}\u202fdB, "
+                f"{channel_frequency / 1e6:.3f}\u202fMHz: generator amplitude {amplitude:.1f}\u202fdBm, level at "
+                f"the SDR input {level:.1f}\u202fdBm.\nUse more --input-attenuation or a lower --max-level.")
+
+    def measure_point(self, channel_frequency, gain, level):
+        """Raise the level until the tone is close below the target; return level and measurement."""
+        level = min(level, self.max_level)
+        while True:
+            level = round(level, 1)
+            self.set_generator(channel_frequency, level)
+            measurement = self.capture(channel_frequency)
+            self.check_overload(channel_frequency, gain, level, measurement)
+            next_level = cal.next_level(level, measurement.level, self.args.target_level)
+            if next_level is not None and level < self.max_level:
+                level = min(next_level, self.max_level)
+                continue
+            if measurement.snr < cal.MIN_SNR_DB:
+                raise cal.CalibrationError(
+                    f"SNR {measurement.snr:.0f}\u202fdB < {cal.MIN_SNR_DB}\u202fdB at gain {gain:.1f}\u202fdB, "
+                    f"{channel_frequency / 1e6:.3f}\u202fMHz with the highest level allowed, "
+                    f"{self.max_level:.1f}\u202fdBm at the SDR input")
+            return level, measurement
+
+    def check_linearity(self, channel_frequency, gain, level, measurement):
+        """Measure 10 dB lower; the reading has to drop by as much. Return the deviation."""
+        lower = round(level - cal.LINEARITY_STEP_DB, 1)
+        self.set_generator(channel_frequency, lower)
+        lower_measurement = self.capture(channel_frequency)
+        deviation = cal.linearity_deviation(level, measurement.level, lower, lower_measurement.level)
+        if lower_measurement.snr < cal.MIN_SNR_DB or abs(deviation) > cal.LINEARITY_TOLERANCE_DB:
+            raise cal.CalibrationError(
+                f"linearity check failed at gain {gain:.1f}\u202fdB, {channel_frequency / 1e6:.3f}\u202fMHz: "
+                f"{level:.1f}\u202fdBm → {measurement.level:.2f}\u202fdBFS, "
+                f"{lower:.1f}\u202fdBm → {lower_measurement.level:.2f}\u202fdBFS "
+                f"(SNR {lower_measurement.snr:.0f}\u202fdB), deviation {deviation:+.2f}\u202fdB.\n"
+                "Possible causes: analog compression ahead of the ADC (try a lower --target-level), "
+                "too low an SNR, AGC still active.")
+        return deviation
+
+
+def main():
+    """Parse the command line and run the calibration."""
+    args = parse_arguments()
+    attenuation = args.input_attenuation
+    if args.start_level + attenuation > cal.MAX_GENERATOR_AMPLITUDE_DBM:
+        sys.stderr.write(f"ERROR: --start-level + --input-attenuation exceeds the generator limit of "
+                         f"{cal.MAX_GENERATOR_AMPLITUDE_DBM}\u202fdBm\n")
+        sys.exit(1)
+    if args.start_level > args.max_level:
+        sys.stderr.write("ERROR: --start-level is above --max-level\n")
+        sys.exit(1)
+    if args.max_level + attenuation > cal.MAX_GENERATOR_AMPLITUDE_DBM:
+        sys.stderr.write(f"WARNING: --max-level + --input-attenuation exceeds the generator limit; the highest "
+                         f"level used is {cal.MAX_GENERATOR_AMPLITUDE_DBM - attenuation:g}\u202fdBm\n")
+
+    settings, all_frequencies, spacing = calibration_plan(args)
+    try:
+        frequencies = cal.select_frequencies(all_frequencies, args.frequency_steps)
+    except ValueError as e:
+        sys.stderr.write(f"ERROR: {e}\n")
+        sys.exit(1)
+    outside = [f for f in frequencies
+               if abs(cal.cw_frequency(f, settings.center_frequency, spacing) - settings.center_frequency)
+               >= settings.sample_rate / 2]
+    if outside:
+        sys.stderr.write(f"ERROR: channels outside the sampled band: {', '.join(f'{f / 1e6:.3f}' for f in outside)}"
+                         " MHz\n")
+        sys.exit(1)
+
+    label = device_identity(args.device)
+    model = generator_model(args)
+    try:
+        calibrator = Calibrator(args, settings, spacing)
+    except RuntimeError as e:
+        sys.stderr.write(f"ERROR: cannot open the SDR: {e}\n")
+        sys.exit(1)
+    gain_range = calibrator.source.get_gain_range(0)
+    try:
+        gains = cal.gain_steps(gain_range.start(), gain_range.stop(), args.gain_steps, args.gain_step_db)
+    except ValueError as e:
+        calibrator.stop()
+        sys.stderr.write(f"ERROR: {e}\n")
+        sys.exit(1)
+    actual_bandwidth = calibrator.source.get_bandwidth(0)
+
+    n_points = len(frequencies) * len(gains) + len(gains)
+    gains_text = (f"{len(gains)} steps ({(gains[0] - gains[-1]) / (len(gains) - 1):.1f}\u202fdB per step)"
+                  if len(gains) > 1 else f"{gains[0]:g}\u202fdB")
+    estimate = cal.estimate_duration(n_points)
+    print("RSSI calibration:")
+    tabular_pretty_print(OrderedDict([
+        ("SDR", label),
+        ("Signal generator", model),
+        ("Sample rate", f"{settings.sample_rate / 1e6:g}\u202fMHz"),
+        ("Center frequency", f"{settings.center_frequency / 1e6:g}\u202fMHz"),
+        ("Gains", gains_text),
+        ("Frequencies", f"{len(frequencies)} of {len(all_frequencies)} channels"),
+        ("Points", f"{n_points} (incl. {len(gains)} for the linearity check)"),
+        ("Estimated duration",
+         f"{cal.format_duration(estimate)} (at {cal.ASSUMED_SECONDS_PER_POINT}\u202fs per point)"),
+    ]))
+    if estimate > cal.LONG_CALIBRATION_S and len(frequencies) > 2:
+        print("Note: --frequency-steps measures fewer channel frequencies and interpolates in between.")
+
+    points = []
+    rx_gains = {}
+    deviations = {}
+    done = 0
+    started = time.monotonic()
+    exit_code = 0
+    try:
+        previous_gain = None
+        for requested_gain in gains:
+            gain = calibrator.set_gain(requested_gain)
+            if previous_gain is not None and abs(gain - previous_gain) < 0.05:
+                continue  # the SDR has no gain step in between
+            for i, frequency in enumerate(frequencies):
+                neighbour = rx_gains.get((i - 1, gain))
+                previous = rx_gains.get((i, previous_gain))
+                if previous is not None:
+                    previous -= previous_gain - gain
+                level = cal.starting_level(args.target_level, args.start_level, neighbour, previous)
+                level, measurement = calibrator.measure_point(frequency, gain, level)
+                rx_gain = measurement.level - level
+                rx_gains[(i, gain)] = rx_gain
+                points.append(cal.Point(frequency, gain, rx_gain, measurement.snr))
+                done += 1
+                if i == 0:
+                    deviations[gain] = calibrator.check_linearity(frequency, gain, level, measurement)
+                    done += 1
+                elapsed = time.monotonic() - started
+                eta = elapsed / done * (n_points - done)
+                print(f"[{done}/{n_points}] gain {gain:.1f}\u202fdB, {frequency / 1e6:.3f}\u202fMHz: "
+                      f"{level:.1f}\u202fdBm → {measurement.level:.1f}\u202fdBFS, RX gain {rx_gain:.1f}\u202fdB, "
+                      f"SNR {measurement.snr:.0f}\u202fdB; remaining ≈ {cal.format_duration(eta)}", flush=True)
+            previous_gain = gain
+    except cal.CalibrationError as e:
+        sys.stderr.write(f"ERROR: calibration aborted, nothing written: {e}\n")
+        exit_code = 1
+    except KeyboardInterrupt:
+        sys.stderr.write("Calibration interrupted, nothing written.\n")
+        exit_code = 130
+    finally:
+        calibrator.stop()
+        if calibrator.generator_used:
+            calibrator.rf_off()
+    if exit_code:
+        sys.exit(exit_code)
+
+    calibration = cal.Calibration(
+        device_label=label,
+        settings=settings,
+        actual_bandwidth=actual_bandwidth,
+        points=points,
+        device_string=args.device or "",
+        created=datetime.now().astimezone().isoformat(timespec="seconds"),
+        cw_offset=calibrator.cw_offset,
+        signal_generator=model,
+        input_attenuation=attenuation,
+        target_level=args.target_level,
+        linearity_deviation=max(abs(d) for d in deviations.values()))
+    path = calibration.save()
+
+    summary = OrderedDict()
+    for gain, deviation in deviations.items():
+        values = [p.rx_gain for p in points if p.gain == gain]
+        summary[f"Gain {gain:g}\u202fdB"] = (f"RX gain {min(values):.1f} … {max(values):.1f}\u202fdB, "
+                                            f"linearity {deviation:+.2f}\u202fdB")
+    tabular_pretty_print(summary)
+    print(f"Calibration written to {path}")
+
+
+if __name__ == '__main__':
+    main()

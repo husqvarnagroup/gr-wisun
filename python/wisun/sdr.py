@@ -14,7 +14,6 @@ computed, and tested, without gr-osmosdr installed.
 
 import re
 import sys
-from collections import OrderedDict
 from dataclasses import dataclass
 
 # The single-channel sniffer tunes off the channel, so that the channel is clear of the DC
@@ -30,14 +29,6 @@ class SdrSettings:
     center_frequency: float
     sample_rate: float
     bandwidth: float = 0
-
-    def info(self) -> OrderedDict:
-        """Return the settings in human readable form."""
-        return OrderedDict([
-            ("Sample rate", f"{self.sample_rate / 1e6:.1f} MHz"),
-            ("Frequency", f"{self.center_frequency / 1e6:.1f} MHz"),
-            ("Bandwidth", "driver default" if self.bandwidth == 0 else f"{self.bandwidth / 1e6:.1f} MHz"),
-        ])
 
 
 def single_channel_settings(radio_config) -> SdrSettings:
