@@ -425,9 +425,13 @@ Procedure:
   - **overload:** the SDR's samples reach about −3 dBFS; it never
     retries at a lower level
   - **SNR** stays below 20 dB at the highest level allowed
-  - **linearity check** fails: at each gain, a second measurement
-    10 dB lower has to read 10 ± 0.5 dB lower (causes: analog
-    compression, noise, AGC)
+- **linearity check:** at each gain, a second measurement 10 dB lower
+  has to read 10 ± 1 dB lower, as close as the generator's level
+  accuracy allows. A deviation is only warned about and marked in the
+  summary (causes: analog compression, the generator's level step,
+  noise, AGC); the calibration is written anyway. Where the level was
+  capped more than 10 dB below the target, nothing can compress, and
+  the check is skipped.
 - switches the generator's RF output off at the end, also after an
   abort; warns if that fails
 

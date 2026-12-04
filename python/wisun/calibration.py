@@ -55,7 +55,9 @@ MIN_SNR_DB = 20
 # per I/Q component, about -3 dBFS: above this the SDR is close to clipping
 OVERLOAD_AMPLITUDE = 0.7
 LINEARITY_STEP_DB = 10
-LINEARITY_TOLERANCE_DB = 0.5
+# as wide as the signal generator's level accuracy (HP 8648C: +-1 dB), whose 10 dB step the
+# check relies on; compression is caught from about 1 dB on
+LINEARITY_TOLERANCE_DB = 1.0
 # for the duration estimate before anything has been measured
 ASSUMED_SECONDS_PER_POINT = 1
 LONG_CALIBRATION_S = 300
@@ -337,6 +339,15 @@ def next_level(level, tone_level, target_level) -> float | None:
     if tone_level >= target_level - LEVEL_STEP_DB:
         return None
     return level + LEVEL_STEP_DB
+
+
+def compression_possible(tone_level, target_level) -> bool:
+    """Check whether a tone is close enough to the target level for the linearity check to tell anything.
+
+    A tone far below the target, where the level was capped, cannot compress the receiver;
+    checking it would only test the signal generator's level steps.
+    """
+    return tone_level >= target_level - LEVEL_STEP_DB
 
 
 def linearity_deviation(level_a, tone_level_a, level_b, tone_level_b) -> float:

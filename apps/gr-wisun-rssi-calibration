@@ -266,19 +266,24 @@ class Calibrator:
             return level, measurement
 
     def check_linearity(self, channel_frequency, gain, level, measurement):
-        """Measure 10 dB lower; the reading has to drop by as much. Return the deviation."""
+        """Measure 10 dB lower; the reading has to drop by as much. Return the deviation.
+
+        A deviation beyond the tolerance is only reported: it may as well be the signal
+        generator's level step, and the calibration is written anyway.
+        """
         lower = round(level - cal.LINEARITY_STEP_DB, 1)
         self.set_generator(channel_frequency, lower)
         lower_measurement = self.capture(channel_frequency)
         deviation = cal.linearity_deviation(level, measurement.level, lower, lower_measurement.level)
         if lower_measurement.snr < cal.MIN_SNR_DB or abs(deviation) > cal.LINEARITY_TOLERANCE_DB:
-            raise cal.CalibrationError(
-                f"linearity check failed at gain {gain:.1f}\u202fdB, {channel_frequency / 1e6:.3f}\u202fMHz: "
+            sys.stdout.flush()
+            sys.stderr.write(
+                f"WARNING: linearity check at gain {gain:.1f}\u202fdB, {channel_frequency / 1e6:.3f}\u202fMHz: "
                 f"{level:.1f}\u202fdBm → {measurement.level:.2f}\u202fdBFS, "
                 f"{lower:.1f}\u202fdBm → {lower_measurement.level:.2f}\u202fdBFS "
                 f"(SNR {lower_measurement.snr:.0f}\u202fdB), deviation {deviation:+.2f}\u202fdB.\n"
-                "Possible causes: analog compression ahead of the ADC (try a lower --target-level), "
-                "too low an SNR, AGC still active.")
+                "         Possible causes: analog compression ahead of the ADC (try a lower --target-level), "
+                "the signal generator's level step, too low an SNR, AGC still active.\n")
         return deviation
 
 
@@ -374,7 +379,10 @@ def main():
                     measurement.frequency, tone - settings.center_frequency, tone))
                 done += 1
                 if i == 0:
-                    deviations[gain] = calibrator.check_linearity(frequency, gain, level, measurement)
+                    # where the level was capped far below the target nothing can compress
+                    deviations[gain] = (calibrator.check_linearity(frequency, gain, level, measurement)
+                                        if cal.compression_possible(measurement.level, args.target_level)
+                                        else None)
                     done += 1
                 elapsed = time.monotonic() - started
                 eta = elapsed / done * (n_points - done)
@@ -406,15 +414,19 @@ def main():
         signal_generator=model,
         input_attenuation=attenuation,
         target_level=args.target_level,
-        linearity_deviation=max(abs(d) for d in deviations.values()),
+        linearity_deviation=max((abs(d) for d in deviations.values() if d is not None), default=None),
         frequency_offset=statistics.median(frequency_offsets))
     path = calibration.save()
 
     summary = OrderedDict()
     for gain, deviation in deviations.items():
         values = [p.rx_gain for p in points if p.gain == gain]
-        summary[f"Gain {gain:g}\u202fdB"] = (f"RX gain {min(values):.1f} … {max(values):.1f}\u202fdB, "
-                                            f"linearity {deviation:+.2f}\u202fdB")
+        if deviation is None:
+            linearity = "linearity not checked (level capped)"
+        else:
+            linearity = f"linearity {deviation:+.2f}\u202fdB" + (
+                " (!)" if abs(deviation) > cal.LINEARITY_TOLERANCE_DB else "")
+        summary[f"Gain {gain:g}\u202fdB"] = f"RX gain {min(values):.1f} … {max(values):.1f}\u202fdB, {linearity}"
     summary["SDR frequency offset"] = (f"{calibration.frequency_offset:+.3f}\u202fppm (spread "
                                        f"{max(frequency_offsets) - min(frequency_offsets):.3f}\u202fppm)")
     tabular_pretty_print(summary)

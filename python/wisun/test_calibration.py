@@ -205,10 +205,18 @@ def test_next_level_only_raises_up_to_the_target():
 
 
 def test_linearity_deviation():
-    """Passes at 10.0 dB, fails at 9.4 and 10.6 dB."""
+    """Passes at 10.0 and 9.4 dB, fails at 8.9 and 11.1 dB."""
     assert cal.linearity_deviation(-50, -20, -60, -30) == pytest.approx(0)
-    assert abs(cal.linearity_deviation(-50, -20, -60, -29.4)) > cal.LINEARITY_TOLERANCE_DB
-    assert abs(cal.linearity_deviation(-50, -20, -60, -30.6)) > cal.LINEARITY_TOLERANCE_DB
+    assert abs(cal.linearity_deviation(-50, -20, -60, -29.4)) <= cal.LINEARITY_TOLERANCE_DB
+    assert abs(cal.linearity_deviation(-50, -20, -60, -28.9)) > cal.LINEARITY_TOLERANCE_DB
+    assert abs(cal.linearity_deviation(-50, -20, -60, -31.1)) > cal.LINEARITY_TOLERANCE_DB
+
+
+def test_compression_possible():
+    """Only a tone within 10 dB below the target is checked for compression."""
+    assert cal.compression_possible(-23, -20)
+    assert cal.compression_possible(-30, -20)
+    assert not cal.compression_possible(-49.4, -20)
 
 
 def test_duration():
