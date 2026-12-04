@@ -8,12 +8,18 @@ category: '[Wi-SUN]'
 
 templates:
   imports: from gnuradio import wisun
-  make: wisun.rssi_tag_cc(${n_samples})
+  make: wisun.rssi_tag_cc(${n_samples}, ${offset})
+  callbacks:
+  - set_offset(${offset})
 
 parameters:
 - id: n_samples
   label: n_samples
   dtype: int
+- id: offset
+  label: offset [dB]
+  dtype: real
+  default: '0'
 
 inputs:
 - domain: stream

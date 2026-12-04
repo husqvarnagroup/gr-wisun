@@ -15,7 +15,7 @@
 /* BINDTOOL_GEN_AUTOMATIC(0)                                                       */
 /* BINDTOOL_USE_PYGCCXML(0)                                                        */
 /* BINDTOOL_HEADER_FILE(rssi_tag_cc.h)                                        */
-/* BINDTOOL_HEADER_FILE_HASH(df0d682f5085b903c92c64fc44555618)                     */
+/* BINDTOOL_HEADER_FILE_HASH(377e86bbff0ca3b1a02b8b1d9f25ec74)                     */
 /***********************************************************************************/
 
 #include <pybind11/complex.h>
@@ -40,7 +40,16 @@ void bind_rssi_tag_cc(py::module& m)
                gr::basic_block,
                std::shared_ptr<rssi_tag_cc>>(m, "rssi_tag_cc", D(rssi_tag_cc))
 
-        .def(py::init(&rssi_tag_cc::make), py::arg("n_samples"), D(rssi_tag_cc, make))
+        .def(py::init(&rssi_tag_cc::make),
+             py::arg("n_samples"),
+             py::arg("offset") = 0,
+             D(rssi_tag_cc, make))
+
+
+        .def("set_offset",
+             &rssi_tag_cc::set_offset,
+             py::arg("offset"),
+             D(rssi_tag_cc, set_offset))
 
 
         ;
