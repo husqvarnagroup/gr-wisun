@@ -10,7 +10,6 @@ import sys
 from argparse import ArgumentDefaultsHelpFormatter, ArgumentParser
 from collections import OrderedDict
 
-import osmosdr
 from gnuradio import blocks, gr, pdu, wisun
 from gnuradio.wisun.cli import (
     add_channel_mask_argument,
@@ -26,6 +25,7 @@ from gnuradio.wisun.parameters import (
     SUN_FSK_CHANNEL_PAGE,
     WISUN_FREQUENCY_BAND_802154_MAPPING,
 )
+from gnuradio.wisun.sdr import SdrSettings, open_source
 from gnuradio.wisun.util import tabular_pretty_print
 
 
@@ -40,17 +40,7 @@ class GrWisunMultiModeMultiChannelSniffer(gr.top_block):
         ##################################################
         # Blocks
         ##################################################
-        if device_string is None:
-            osmosdr_source = osmosdr.source()
-        else:
-            osmosdr_source = osmosdr.source(device_string)
-        osmosdr_source.set_sample_rate(sample_rate)
-        osmosdr_source.set_center_freq(center_frequency, 0)
-        osmosdr_source.set_gain_mode(False, 0)
-        osmosdr_source.set_gain(gain, 0)
-        osmosdr_source.set_if_gain(0, 0)
-        osmosdr_source.set_bb_gain(0, 0)
-        osmosdr_source.set_bandwidth(0, 0)
+        osmosdr_source = open_source(device_string, SdrSettings(center_frequency, sample_rate), gain)
 
         # one pcapng header block after all receivers, so that the stream has one section
         # header and interface description, ahead of every packet

@@ -29,6 +29,7 @@ gr_python_install(FILES __init__.py
     multi_channel_receiver.py
     multi_channel_sniffer.py
     parameters.py
+    sdr.py
     single_channel_receiver.py
     util.py DESTINATION ${GR_PYTHON_DIR}/gnuradio/wisun)
 
