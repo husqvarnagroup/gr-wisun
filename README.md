@@ -210,7 +210,7 @@ Note: this is currently quite CPU-heavy (CPU is used mainly for the
 poly-phase filter bank).
 
 Example usage - receive all channels for EU channel plan 33 with PHY
-type 0 (FSK without FEC) and PHY mode 3 (2-FSK, 100 kbps, modulation
+type 0 (FSK without FEC) and PHY mode 3 (2-FSK, 100 kbps, modulation
 index 0.5):
 
 ```bash
@@ -312,7 +312,7 @@ and must satisfy the following conditions for all selected modes:
 - center frequency & sample rate must be chosen so that frequency band
   covers all channels
 
-Example use to receive two Wi-SUN modes in the 868 MHz band:
+Example use to receive two Wi-SUN modes in the 868 MHz band:
 
 ```bash
 gr-wisun-multi-mode-multi-channel-sniffer -s 8e6 -f 866.1e6 -r EU  -m 32,0,1 -m 33,0,3
