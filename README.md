@@ -360,9 +360,16 @@ the frequency offsets of packets.
   includes the serial number for the common drivers. RTL-SDRs ship with
   the same serial (`00000001`); set a unique one with
   `rtl_eeprom -s <serial>` to tell them apart.
-- **Storage:** one CSV file per SDR and settings, with a commented
-  header, in `$XDG_CONFIG_HOME/gr-wisun/calibration/` (default
-  `~/.config/gr-wisun/calibration/`). Recalibrating overwrites it.
+- **Storage:** one CSV file per SDR, settings and measured channels
+  (range and grid in the file name), with a commented header, in
+  `$XDG_CONFIG_HOME/gr-wisun/calibration/` (default
+  `~/.config/gr-wisun/calibration/`). Calibrations of other channels with
+  the same settings (e.g. plan 32 and plan 33) are kept side by side;
+  recalibrating the same channels overwrites.
+- **Selection:** a sniffer uses the matching calibration that covers its
+  channels with the most points, the newest on a tie. After changing the
+  SDR or its software, delete outdated files: a finer old calibration
+  wins over a coarser new one.
 - **Informative only:** signal generator model and the input attenuation
   used for the measurement.
 

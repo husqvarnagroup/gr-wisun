@@ -27,6 +27,7 @@ import re
 import sys
 from bisect import bisect_right
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 from .sdr import SdrSettings
@@ -167,10 +168,20 @@ class Calibration:
         return input_attenuation - self.rx_gain(frequency, gain)
 
     def file_name(self) -> str:
-        """Return a descriptive file name; one per SDR and settings."""
+        """Return a descriptive file name: one per SDR, settings, measured range and grid.
+
+        Calibrations of the same settings with different channels (channel plans, frequency
+        steps) are kept side by side; one of the same coverage replaces the older one.
+        """
         label = re.sub(r"[^A-Za-z0-9.-]+", "_", self.device_label).strip("_")
-        return (f"{label}_{self.settings.center_frequency / 1e6:.6g}MHz_{self.settings.sample_rate / 1e6:.6g}Msps_"
-                f"bw{self.settings.bandwidth / 1e6:.6g}MHz.csv")
+        name = (f"{label}_{self.settings.center_frequency / 1e6:.6g}MHz_{self.settings.sample_rate / 1e6:.6g}Msps_"
+                f"bw{self.settings.bandwidth / 1e6:.6g}MHz")
+        frequencies = self.frequencies()
+        if frequencies:
+            gains = {p.gain for p in self.points}
+            name += (f"_{frequencies[0] / 1e6:.6g}-{frequencies[-1] / 1e6:.6g}MHz_"
+                     f"{len(frequencies)}x{len(gains)}")
+        return name + ".csv"
 
     def header(self) -> list[tuple[str, str]]:
         """Return the header entries, as (key, value)."""
@@ -265,9 +276,10 @@ def load(path) -> Calibration:
         return Calibration.read(f, Path(path))
 
 
-def find(device_label, settings, actual_bandwidth, directory=None) -> Calibration | None:
-    """Return the calibration for the given SDR and settings, or None."""
+def matching(device_label, settings, actual_bandwidth, directory=None) -> list[Calibration]:
+    """Return all calibrations for the given SDR and settings."""
     directory = config_dir() if directory is None else Path(directory)
+    calibrations = []
     for path in sorted(directory.glob("*.csv")):
         try:
             calibration = load(path)
@@ -275,8 +287,25 @@ def find(device_label, settings, actual_bandwidth, directory=None) -> Calibratio
             sys.stderr.write(f"WARNING: ignoring calibration file '{path}': {e}\n")
             continue
         if calibration.matches(device_label, settings, actual_bandwidth):
-            return calibration
-    return None
+            calibrations.append(calibration)
+    return calibrations
+
+
+def best(calibrations, frequencies=None) -> Calibration | None:
+    """Return the calibration covering the frequencies with the most points, the newest on a tie."""
+    def created(calibration):
+        try:
+            return datetime.fromisoformat(calibration.created).timestamp()
+        except ValueError:
+            return 0
+
+    candidates = [c for c in calibrations if frequencies is None or c.covers(frequencies)]
+    return max(candidates, key=lambda c: (len(c.points), created(c)), default=None)
+
+
+def find(device_label, settings, actual_bandwidth, frequencies=None, directory=None) -> Calibration | None:
+    """Return the best calibration for the given SDR and settings covering the frequencies, or None."""
+    return best(matching(device_label, settings, actual_bandwidth, directory), frequencies)
 
 
 def select_frequencies(frequencies, steps=None) -> list[float]:
@@ -495,10 +524,11 @@ def look_up_correction(device_label, settings, actual_bandwidth, frequencies, in
     `frequencies` are the channel frequencies received, which the calibration has to cover;
     `command` is the command that records a calibration, shown if there is none.
     """
-    calibration = find(device_label, settings, actual_bandwidth, directory)
-    if calibration is not None and not calibration.covers(frequencies):
-        sys.stderr.write(f"WARNING: calibration '{calibration.path}' does not cover all received channels\n")
-        calibration = None
+    calibrations = matching(device_label, settings, actual_bandwidth, directory)
+    calibration = best(calibrations, frequencies)
+    if calibration is None and calibrations:
+        sys.stderr.write(f"WARNING: {len(calibrations)} calibration(s) for these settings, but none covers all "
+                         "received channels\n")
     sys.stdout.flush()
     if calibration is None:
         sys.stderr.write(f"WARNING: no calibration for SDR '{device_label}' with these settings; "

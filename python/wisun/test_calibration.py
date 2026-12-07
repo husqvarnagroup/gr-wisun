@@ -137,13 +137,39 @@ def test_save_and_find(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     path = make_calibration().save()
     assert path.parent == tmp_path / "gr-wisun" / "calibration"
-    assert path.name == "Realtek_RTL2838UHIDIR_SN_00000001_866.5MHz_7.2Msps_bw0MHz.csv"
+    assert path.name == "Realtek_RTL2838UHIDIR_SN_00000001_866.5MHz_7.2Msps_bw0MHz_865-868MHz_2x3.csv"
     (path.parent / "broken.csv").write_text("nonsense\n")
     assert cal.find(LABEL, SETTINGS, 0).path == path
     assert cal.find(LABEL, SdrSettings(866_500_000, 2_400_000), 0) is None
     make_calibration(signal_generator="other").save()
     assert cal.find(LABEL, SETTINGS, 0).signal_generator == "other"
     assert len(list(path.parent.glob("*.csv"))) == 2
+
+
+def points(frequencies, gains=(0.0, 10.0, 20.0)):
+    """Return points with RX gain = gain - 30 at the given frequencies."""
+    return [cal.Point(f, g, g - 30, 40.0) for f in frequencies for g in gains]
+
+
+def test_calibrations_of_other_channels_are_kept(monkeypatch, tmp_path):
+    """Calibrations of the same settings over other channels are kept side by side.
+
+    The one covering the channels with the most points is used, the newest on a tie.
+    """
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    full = make_calibration(points=points([865e6, 866e6, 867e6, 868e6])).save()
+    coarse = make_calibration(points=points([865e6, 868e6])).save()
+    narrow = make_calibration(points=points([865e6, 866e6, 867e6]), created="2026-12-05T10:00:00+01:00").save()
+    assert len({full, coarse, narrow}) == 3
+    assert cal.find(LABEL, SETTINGS, 0, [865e6, 868e6]).path == full
+    assert cal.find(LABEL, SETTINGS, 0, [866e6]).path == full
+    assert cal.find(LABEL, SETTINGS, 0, [869e6]) is None
+    # same number of points, both covering: the newer one
+    newer = make_calibration(points=points([864e6, 865e6, 866e6, 867e6]), created="2026-12-06T10:00:00+01:00").save()
+    assert cal.find(LABEL, SETTINGS, 0, [866e6]).path == newer
+    # the same coverage again replaces its own file
+    again = make_calibration(points=points([865e6, 868e6]), signal_generator="other").save()
+    assert again == coarse and cal.load(coarse).signal_generator == "other"
 
 
 def test_find_without_directory(tmp_path):
@@ -263,7 +289,7 @@ def test_look_up_correction(monkeypatch, tmp_path, capsys):
 
     correction = cal.look_up_correction(LABEL, SETTINGS, 0, [869e6], 10, "COMMAND")
     err = capsys.readouterr().err
-    assert "does not cover" in err and "COMMAND" in err
+    assert "none covers all received channels" in err and "COMMAND" in err
     assert correction.offsets({0: 869e6}, 10) == {0: 0.0}
     assert correction.ppm_correction == 0
 
