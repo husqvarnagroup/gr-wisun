@@ -19,6 +19,7 @@ Only the standard library is needed, except for `measure_tone`, which imports nu
 Python tests run without it.
 """
 
+import contextlib
 import csv
 import io
 import math
@@ -173,10 +174,10 @@ class Calibration:
         return input_attenuation - self.rx_gain(frequency, gain)
 
     def file_name(self) -> str:
-        """Return a descriptive file name: one per SDR, settings, measured range and grid.
+        """Return a descriptive file name: SDR, settings, measured range and grid, creation time.
 
-        Calibrations of the same settings with different channels (channel plans, frequency
-        steps) are kept side by side; one of the same coverage replaces the older one.
+        With the time in it, no calibration replaces another; which one a sniffer uses is up
+        to `best`.
         """
         label = re.sub(r"[^A-Za-z0-9.-]+", "_", self.device_label).strip("_")
         name = (f"{label}_{self.settings.center_frequency / 1e6:.6g}MHz_{self.settings.sample_rate / 1e6:.6g}Msps_"
@@ -186,6 +187,8 @@ class Calibration:
             gains = {p.gain for p in self.points}
             name += (f"_{frequencies[0] / 1e6:.6g}-{frequencies[-1] / 1e6:.6g}MHz_"
                      f"{len(frequencies)}x{len(gains)}")
+        with contextlib.suppress(ValueError):
+            name += datetime.fromisoformat(self.created).strftime("_%Y-%m-%d_%H:%M")
         return name + ".csv"
 
     def header(self) -> list[tuple[str, str]]:
