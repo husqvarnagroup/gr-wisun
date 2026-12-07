@@ -158,6 +158,8 @@ class Calibrator:
         self.max_level = min(args.max_level, cal.MAX_GENERATOR_AMPLITUDE_DBM - args.input_attenuation)
         # a generator command was run, so the RF output may be on
         self.generator_used = False
+        # captures that clipped because of another signal in the band
+        self.clipped = 0
         self.last_generator = None
         self.source = open_source(args.device, settings, 0)
         self.top_block = gr.top_block()
@@ -236,15 +238,33 @@ class Calibrator:
             frequency, amplitude = self.last_generator
             sys.stderr.write(f"         It is still on at {frequency / 1e6:.6f}\u202fMHz, {amplitude:.1f}\u202fdBm.\n")
 
-    def check_overload(self, channel_frequency, gain, level, measurement):
-        """Abort if the SDR is close to clipping; never retry at a lower level."""
-        if measurement.overloaded():
-            amplitude = level + self.args.input_attenuation
-            raise cal.CalibrationError(
-                "signal too strong for the SDR (peak "
-                f"{20 * math.log10(measurement.peak):.1f}\u202fdBFS) at gain {gain:.1f}\u202fdB, "
-                f"{channel_frequency / 1e6:.3f}\u202fMHz: generator amplitude {amplitude:.1f}\u202fdBm, level at "
-                f"the SDR input {level:.1f}\u202fdBm.\nUse more --input-attenuation or a lower --max-level.")
+    def capture_unclipped(self, channel_frequency, gain, level):
+        """Capture the tone of a channel; abort if it overloads the SDR, never retrying lower.
+
+        If the capture clips while the tone itself is far below the overload threshold, another
+        signal in the band is to blame: warn and capture again at the same level, up to
+        CLIP_RETRIES times.
+        """
+        for attempt in range(1, cal.CLIP_RETRIES + 2):
+            measurement = self.capture(channel_frequency)
+            if not measurement.overloaded():
+                return measurement
+            where = (f"at gain {gain:.1f}\u202fdB, {channel_frequency / 1e6:.3f}\u202fMHz (peak "
+                     f"{20 * math.log10(measurement.peak):.1f}\u202fdBFS, tone {measurement.level:.1f}\u202fdBFS)")
+            if measurement.overloaded_by_tone():
+                amplitude = level + self.args.input_attenuation
+                raise cal.CalibrationError(
+                    f"signal too strong for the SDR {where}: generator amplitude {amplitude:.1f}\u202fdBm, level "
+                    f"at the SDR input {level:.1f}\u202fdBm.\nUse more --input-attenuation or a lower --max-level.")
+            self.clipped += 1
+            if attempt > cal.CLIP_RETRIES:
+                raise cal.CalibrationError(
+                    f"captures keep clipping {where}, the tone itself well below full scale: another signal in "
+                    "the band. Turn off nearby transmitters.")
+            sys.stdout.flush()
+            sys.stderr.write(f"WARNING: capture clipped {where}: another signal in the band; capturing again "
+                             f"({attempt}/{cal.CLIP_RETRIES})\n")
+            time.sleep(cal.CLIP_RETRY_DELAY_S)
 
     def measure_point(self, channel_frequency, gain, level):
         """Raise the level until the tone is close below the target; return level and measurement."""
@@ -252,8 +272,7 @@ class Calibrator:
         while True:
             level = round(level, 1)
             self.set_generator(channel_frequency, level)
-            measurement = self.capture(channel_frequency)
-            self.check_overload(channel_frequency, gain, level, measurement)
+            measurement = self.capture_unclipped(channel_frequency, gain, level)
             next_level = cal.next_level(level, measurement.level, self.args.target_level)
             if next_level is not None and level < self.max_level:
                 level = min(next_level, self.max_level)
@@ -273,7 +292,7 @@ class Calibrator:
         """
         lower = round(level - cal.LINEARITY_STEP_DB, 1)
         self.set_generator(channel_frequency, lower)
-        lower_measurement = self.capture(channel_frequency)
+        lower_measurement = self.capture_unclipped(channel_frequency, gain, lower)
         deviation = cal.linearity_deviation(level, measurement.level, lower, lower_measurement.level)
         if lower_measurement.snr < cal.MIN_SNR_DB or abs(deviation) > cal.LINEARITY_TOLERANCE_DB:
             sys.stdout.flush()
@@ -400,6 +419,12 @@ def main():
         calibrator.stop()
         if calibrator.generator_used:
             calibrator.rf_off()
+        if calibrator.clipped:
+            sys.stdout.flush()
+            sys.stderr.write(
+                f"WARNING: {calibrator.clipped} capture(s) clipped because of other signals in the band; turn off "
+                f"nearby transmitters between {(settings.center_frequency - settings.sample_rate / 2) / 1e6:.1f} and "
+                f"{(settings.center_frequency + settings.sample_rate / 2) / 1e6:.1f}\u202fMHz.\n")
     if exit_code:
         sys.exit(exit_code)
 

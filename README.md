@@ -429,8 +429,12 @@ Procedure:
   in steps of at most 10 dB towards the target level; further points
   start from the RX gain of a neighbouring point
 - aborts, writing nothing, if:
-  - **overload:** the SDR's samples reach about −3 dBFS; it never
-    retries at a lower level
+  - **overload by the tone:** the tone itself within 6 dB of the
+    overload threshold (about −3 dBFS); it never retries at a lower level
+  - **overload by another signal**, if it persists: a capture that clips
+    while the tone is far below is captured again at the same level, up
+    to 3 times, with a warning; the number of clipped captures is
+    reported at the end, with the advice to turn off nearby transmitters
   - **SNR** stays below 20 dB at the highest level allowed
 - **linearity check:** at each gain, a second measurement 10 dB lower
   has to read 10 ± 1 dB lower, as close as the generator's level
