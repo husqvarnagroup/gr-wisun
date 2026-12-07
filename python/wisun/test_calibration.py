@@ -133,11 +133,11 @@ def test_read_rejects_other_files():
 
 
 def test_save_and_find(monkeypatch, tmp_path):
-    """Saved into the XDG directory, found by device and settings, overwritten by a new one."""
+    """Saved into the XDG directory, found by device and settings; one of the same minute replaces it."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     path = make_calibration().save()
     assert path.parent == tmp_path / "gr-wisun" / "calibration"
-    assert path.name == "Realtek_RTL2838UHIDIR_SN_00000001_866.5MHz_7.2Msps_bw0MHz_865-868MHz_2x3.csv"
+    assert path.name == "Realtek_RTL2838UHIDIR_SN_00000001_866.5MHz_7.2Msps_bw0MHz_865-868MHz_2x3_2026-12-04_10:00.csv"
     (path.parent / "broken.csv").write_text("nonsense\n")
     assert cal.find(LABEL, SETTINGS, 0).path == path
     assert cal.find(LABEL, SdrSettings(866_500_000, 2_400_000), 0) is None
@@ -167,9 +167,10 @@ def test_calibrations_of_other_channels_are_kept(monkeypatch, tmp_path):
     # same number of points, both covering: the newer one
     newer = make_calibration(points=points([864e6, 865e6, 866e6, 867e6]), created="2026-12-06T10:00:00+01:00").save()
     assert cal.find(LABEL, SETTINGS, 0, [866e6]).path == newer
-    # the same coverage again replaces its own file
-    again = make_calibration(points=points([865e6, 868e6]), signal_generator="other").save()
-    assert again == coarse and cal.load(coarse).signal_generator == "other"
+    # the same coverage at another time gets a file of its own, and is the one used on a tie
+    later = make_calibration(points=points([865e6, 868e6]), created="2026-12-07T09:30:00+01:00").save()
+    assert later != coarse and later.name.endswith("_2x3_2026-12-07_09:30.csv") and coarse.exists()
+    assert cal.find(LABEL, SETTINGS, 0, [865e6, 868e6]).path == full
 
 
 def test_find_without_directory(tmp_path):
