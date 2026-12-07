@@ -238,6 +238,17 @@ def test_linearity_deviation():
     assert abs(cal.linearity_deviation(-50, -20, -60, -31.1)) > cal.LINEARITY_TOLERANCE_DB
 
 
+def test_overloaded_by_tone():
+    """An overload with the tone within 6 dB of the threshold may be the tone's; otherwise another signal's."""
+    def measurement(level, peak):
+        return cal.ToneMeasurement(level=level, snr=50, frequency=0, peak=peak)
+    assert not measurement(-20, 0.1).overloaded()
+    assert measurement(-1, 0.9).overloaded_by_tone()
+    assert measurement(-9, 0.8).overloaded_by_tone()
+    assert not measurement(-20, 0.9).overloaded_by_tone()
+    assert not measurement(-12, 1.0).overloaded_by_tone()
+
+
 def test_compression_possible():
     """Only a tone within 10 dB below the target is checked for compression."""
     assert cal.compression_possible(-23, -20)

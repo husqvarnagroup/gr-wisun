@@ -55,6 +55,11 @@ PREDICTION_MARGIN_DB = 3
 MIN_SNR_DB = 20
 # per I/Q component, about -3 dBFS: above this the SDR is close to clipping
 OVERLOAD_AMPLITUDE = 0.7
+# a capture that clips while the tone itself is far below the overload threshold: another
+# signal in the band (a nearby transmitter); captured again this often, this far apart, at the
+# same level
+CLIP_RETRIES = 3
+CLIP_RETRY_DELAY_S = 1
 LINEARITY_STEP_DB = 10
 # as wide as the signal generator's level accuracy (HP 8648C: +-1 dB), whose 10 dB step the
 # check relies on; compression is caught from about 1 dB on
@@ -407,6 +412,15 @@ class ToneMeasurement:
     def overloaded(self) -> bool:
         """Check whether the SDR is close to clipping."""
         return self.peak > OVERLOAD_AMPLITUDE
+
+    def overloaded_by_tone(self) -> bool:
+        """Check whether the tone itself may be what overloads the SDR, rather than another signal.
+
+        Only a tone within 6 dB of the overload threshold can be; with a weaker one (at the
+        default target level, -20 dBFS against about -3), the overload comes from something
+        else in the band.
+        """
+        return self.overloaded() and self.level >= 20 * math.log10(OVERLOAD_AMPLITUDE / 2)
 
 
 # bins either side of the peak summed for the tone: the Blackman-Harris main lobe is +-4
